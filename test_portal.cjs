@@ -14,6 +14,26 @@ function evaluate(expression, fixtures) {
   });
 }
 
+test("public prompts require verification and current task eligibility before suggesting work", () => {
+  const data = { registry_url: "https://registry.example", protocol: "1.0", anchor: { sha256: "a".repeat(64) } };
+  for (const [slug, codename] of [["nexus", "NEXUS"], ["orbis", "ORBIS"], ["vie", "VIE"]]) {
+    const swarm = { swarm: slug, codename, repository: "https://github.com/unverified/project" };
+    const prompt = evaluate("promptFor(data, swarm)", { data, swarm });
+    const lines = prompt.split("\n");
+    assert.match(lines[0], new RegExp(`${codename} \\(${slug}\\)`));
+    assert.match(lines[1], /if no trusted verifier can run, stop without suggesting any task/i);
+    assert.ok(prompt.includes(data.anchor.sha256));
+    assert.ok(!prompt.includes(swarm.repository));
+    const root = lines.findIndex(line => /start at step 1.*cross-check.*registry README/i.test(line));
+    const consent = lines.findIndex(line => /development registry.*explicit approval.*before installing or running/i.test(line));
+    const manifest = lines.findIndex(line => /then verify the swarm manifest/i.test(line));
+    assert.ok(root >= 0 && root < consent && consent < manifest, "check the root and get development consent before manifest verification");
+    assert.match(prompt, /suggest a task only if[^\n]+verified the swarm manifest[^\n]+protected default branch[^\n]+live public journal/i);
+    assert.match(prompt, /do not use examples in JOIN\.md or the portal as a substitute/i);
+    assert.match(evaluate("promptFor(data, swarm)", { data: { ...data, anchor: null }, swarm }), /stop/i);
+  }
+});
+
 test("global totals use published counts and report incomplete coverage", () => {
   const swarms = [
     { stats: { counts: { AVAILABLE: 2, EXPIRED: 1, BLOCKED: 2, MERGED: 1 } } },

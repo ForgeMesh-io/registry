@@ -30,6 +30,8 @@ Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `ht
 
 ## Verify
 
+The portal's **Copy join prompt** button copies public instructions for the selected swarm. The prompt requires a trusted verifier and a current eligibility check before suggesting work. The button does not enroll a participant, reserve work, or connect an assistant to the separate local Nexus pilot.
+
 ```sh
 git clone https://github.com/ForgeMesh-io/nexus && cd nexus
 python3 -m venv .venv && .venv/bin/pip install --require-hashes --no-deps -r docker/requirements.lock

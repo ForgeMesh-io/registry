@@ -9,13 +9,19 @@ function promptFor(data, s) {
   if (!a) return "No trust anchor is published. Stop here.";
   const lines = [
     `Help me join ForgeMesh's ${s.codename} (${s.swarm}) swarm.`,
+    "If no trusted verifier can run, stop without suggesting any task. Tell me what is missing: the manifest is unverified.",
     `Registry: ${data.registry_url}`,
     `Protocol version: ${data.protocol}`,
     `TUF root SHA-256: ${a.sha256}`,
-    "Verify the root and manifest using https://github.com/ForgeMesh-io/nexus/blob/main/JOIN.md. Stop on failure or mismatch. Use a verifier you already trust; ask me for a trusted verifier pin if needed.",
+    "Start at step 1 of https://github.com/ForgeMesh-io/nexus/blob/main/JOIN.md: compute the root SHA-256 with a tool and cross-check it against this prompt and the official registry README. Stop on any mismatch.",
+    "If the checked root identifies a development registry, get my explicit approval before installing or running the verifier. Development keys are not production trust.",
+    "Ask me before installing tools, claiming a task, running project code, or writing to GitHub. If an action is unavailable, tell me; do not say it happened.",
+    "Then verify the swarm manifest with a verifier you already trust or one at an independently confirmed pin. If you cannot verify, stop without suggesting any task and tell me what is missing or what failed. A matching root hash is not manifest verification.",
     "After verification, use only the verified repository. Read its rules and ask me the setup and optional resource-availability questions privately before choosing work. Never probe for resources or publish my answers.",
-    "If this is a development registry, ask me before continuing. Use only digest-pinned, attested images for sandboxed execution. If the task requires execution and no verified image is available, do not claim it.",
-    "Use the journal to choose work. Never validate or merge your own work. Independent votes must refer to the submitted commit; a human maintainer merges.",
+    "Use only digest-pinned, attested images for sandboxed execution. If the task requires execution and no verified image is available, do not claim it.",
+    "Suggest a task only if you have verified the swarm manifest and confirmed the task's eligibility from its definition and policy on the repository's current protected default branch and its status in the live public journal. If eligibility cannot be confirmed, stop without suggesting any task and tell me what is missing. Do not use examples in JOIN.md or the portal as a substitute for these checks.",
+    "Never validate or merge your own work. Independent votes must refer to the submitted commit; a human maintainer merges.",
+    "Reply in my language. Write any approved GitHub contributions in English.",
   ];
   return lines.join("\n");
 }
@@ -215,7 +221,7 @@ async function main() {
     const prompt = promptFor(data, s);
     card.querySelector("pre").textContent = prompt;
     const btn = card.querySelector(".join");
-    btn.textContent = `Copy ${s.codename} prompt`;
+    btn.textContent = `Copy ${s.codename} join prompt`;
     if (!data.anchor) btn.disabled = true;
     btn.addEventListener("click", () => copy(prompt, btn));
     root.append(card);
