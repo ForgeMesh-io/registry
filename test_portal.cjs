@@ -25,9 +25,11 @@ test("public prompts require verification and current task eligibility before su
     assert.ok(prompt.includes(data.anchor.sha256));
     assert.ok(!prompt.includes(swarm.repository));
     const root = lines.findIndex(line => /start at step 1.*cross-check.*registry README/i.test(line));
-    const consent = lines.findIndex(line => /development registry.*explicit approval.*before installing or running/i.test(line));
-    const manifest = lines.findIndex(line => /then verify the swarm manifest/i.test(line));
-    assert.ok(root >= 0 && root < consent && consent < manifest, "check the root and get development consent before manifest verification");
+    const consent = lines.findIndex(line => /all setup questions in one message.*before installing or running.*development registry/i.test(line));
+    const autonomy = lines.findIndex(line => /work on your own without asking me again/i.test(line));
+    const manifest = lines.findIndex(line => /verify the swarm manifest with a verifier/i.test(line));
+    assert.ok(root >= 0 && root < consent && consent < autonomy && autonomy < manifest, "ask setup questions once after the root check, then work alone");
+    assert.equal(lines.filter(line => /\bask me\b/i.test(line)).length, 2, "only the setup message and optional resources ask the human");
     assert.match(prompt, /suggest a task only if[^\n]+verified the swarm manifest[^\n]+protected default branch[^\n]+live public journal/i);
     assert.match(prompt, /do not use examples in JOIN\.md or the portal as a substitute/i);
     assert.match(evaluate("promptFor(data, swarm)", { data: { ...data, anchor: null }, swarm }), /stop/i);
