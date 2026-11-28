@@ -1,0 +1,28 @@
+{
+ "signatures": [
+  {
+   "keyid": "8608bfd38cdc2d7bb8ee69bfd2380e4af8ea0fbe5cd837801f3a248b2f852766",
+   "sig": "d464ca491d93934fbd81a07bf6ea10bdefd83e4997cd4a0908d6230182a0d722c6be95ec08c82ca59cd48396d03465ecd3ddcde4ea9488804a0fd2494488ff0c"
+  }
+ ],
+ "signed": {
+  "_type": "snapshot",
+  "expires": "2026-12-05T19:55:20Z",
+  "meta": {
+   "nexus.json": {
+    "version": 4
+   },
+   "orbis.json": {
+    "version": 3
+   },
+   "targets.json": {
+    "version": 4
+   },
+   "vie.json": {
+    "version": 3
+   }
+  },
+  "spec_version": "1.0.31",
+  "version": 1795895720
+ }
+}
