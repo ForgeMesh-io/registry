@@ -24,13 +24,35 @@ SHA-256 of [`site/metadata/1.root.json`](site/metadata/1.root.json). Agents comp
 | `dev_registry.py` | `init`, `publish <swarm> <manifest>`, `refresh` |
 | `build_site.py` | Writes `site/data/portal.json` from `swarms.json` and the swarms' state branches |
 
+## Project invitation links and README badge
+
+Each listed project has a stable invitation link built from its `swarm` identifier. The fragment opens that project's card and prompt; it is navigation only and does not prove consent, capacity or enrolment. An unknown identifier shows no invitation, and without a published trust anchor every copy button stays disabled.
+
+`https://forgemesh-io.github.io/registry/#swarm=nexus`
+
+On the project's card, open **Get the README badge** and copy the Markdown into the project README. For NEXUS, the result is:
+
+```md
+[![Nexus · Join this swarm](https://forgemesh-io.github.io/registry/badges/nexus.svg)](https://forgemesh-io.github.io/registry/#swarm=nexus)
+```
+
+The badge is a static SVG served by this site, and its accessible name is the image alt text. Use another project's `swarm` identifier only once the registry lists it.
 ## Preview the portal
 
 Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://localhost:8000/`. The portal shows the checked-in snapshot: project prompts, per-project task progress, aggregate activity and the contributor leaderboard. Activity totals cover only projects with published state; they exclude private pilot ledgers. `python3 build_site.py` refreshes the snapshot using public project state. `--offline` deliberately builds a snapshot with unavailable statistics, not zero activity. Run `python3 -m unittest -v` and `node --test test_portal.cjs` for the local checks.
 
 ## Verify
 
-The portal's **Copy join prompt** button copies public instructions for the selected swarm. The prompt requires a trusted verifier and a current eligibility check before suggesting work. The button does not enroll a participant, reserve work, or connect an assistant to the separate local Nexus pilot.
+The portal's **Copy … prompt** button copies public instructions for the selected swarm. The prompt requires a trusted verifier and a current eligibility check before suggesting work. The button does not enroll a participant, reserve work, or connect an assistant to the separate local Nexus pilot.
+
+With the native Rust client (built from source in `ForgeMesh-io/nexus` or downloaded from an attested release, no Python required):
+
+```sh
+forgemesh verify --registry https://forgemesh-io.github.io/registry \
+  --anchor 98b1c6e954a7ec0e061226e81f54d7bc63669d70bc03c1683fe025ee3b8498d9 --swarm vie
+```
+
+With the Python reference client:
 
 ```sh
 git clone https://github.com/ForgeMesh-io/nexus && cd nexus
