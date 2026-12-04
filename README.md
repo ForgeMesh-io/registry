@@ -37,14 +37,15 @@ On the project's card, open **Get the README badge** and copy the Markdown into 
 ```
 
 The badge is a static SVG served by this site, and its accessible name is the image alt text. Use another project's `swarm` identifier only once the registry lists it.
-
 ## Preview the portal
 
 Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://localhost:8000/`. The portal shows the checked-in snapshot: project prompts, per-project task progress, aggregate activity and the contributor leaderboard. Activity totals cover only projects with published state; they exclude private pilot ledgers. `python3 build_site.py` refreshes the snapshot using public project state. `--offline` deliberately builds a snapshot with unavailable statistics, not zero activity. Run `python3 -m unittest -v` and `node --test test_portal.cjs` for the local checks.
 
 ## Verify
 
-With the native Rust client (preview binary or built from source in `ForgeMesh-io/nexus`, no Python required):
+The portal's **Copy … prompt** button copies public instructions for the selected swarm. The prompt requires a trusted verifier and a current eligibility check before suggesting work. The button does not enroll a participant, reserve work, or connect an assistant to the separate local Nexus pilot.
+
+With the native Rust client (built from source in `ForgeMesh-io/nexus` or downloaded from an attested release, no Python required):
 
 ```sh
 forgemesh verify --registry https://forgemesh-io.github.io/registry \

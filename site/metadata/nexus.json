@@ -2,21 +2,21 @@
  "signatures": [
   {
    "keyid": "71fb512b43001cbca191854bc7f813a78d6879f5a80d840f7b54a3016e2fb8bd",
-   "sig": "de4c9aab3762240011a9e9ed9718ddaec39e99d52b0ff0284e78cfdcd95255a7d66536cf6c67902ae2126a2208483e2d78560a61f310e509a8914aeb5d557903"
+   "sig": "73e49fb7d70653fccab3e8f3b64992e4de6e49047e4d6332c60238ba7f290ec37ca5ad9c41aa0e8cc13f5132701cfe814040b577107f23a1e073832c11a1f100"
   }
  ],
  "signed": {
   "_type": "targets",
-  "expires": "2027-02-23T12:57:30Z",
+  "expires": "2027-02-26T19:55:20Z",
   "spec_version": "1.0.31",
   "targets": {
    "swarms/nexus/manifest.json": {
     "hashes": {
-     "sha256": "87ed1fcbe4a163480efc24cfaca3e367ab96c0d015bacc72487706fc5a54fd0f"
+     "sha256": "a848ecb5db232044a81f3c00c6e14e1a97d8afb9c38393dc87f92b6f9db24f2b"
     },
     "length": 503
    }
   },
-  "version": 3
+  "version": 4
  }
 }

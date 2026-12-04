@@ -43,6 +43,5 @@ class PortalTests(unittest.TestCase):
         self.assertTrue(res["paused"])
         self.assertEqual(res["active_participants"], 2)
 
-
 if __name__ == "__main__":
     unittest.main()

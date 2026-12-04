@@ -3,7 +3,6 @@
 const STATUS_ORDER = ["AVAILABLE", "EXPIRED", "CLAIMED", "IN_PROGRESS", "SUBMITTED", "VALIDATING",
   "CHANGES_REQUESTED", "READY_TO_MERGE", "MERGED", "BLOCKED", "REJECTED", "CANCELLED"];
 const statusLabel = (status) => status.toLowerCase().replaceAll("_", " ");
-
 function participationClosed(s) {
   return s.status === "paused" || s.status === "revoked" || s.stats?.paused === true;
 }
@@ -14,20 +13,20 @@ function promptFor(data, s) {
   if (participationClosed(s)) return "Participation is closed for this project.";
   const lines = [
     `Help me join ForgeMesh's ${s.codename} (${s.swarm}) swarm.`,
+    "If no trusted verifier can run, stop without suggesting any task. Tell me what is missing: the manifest is unverified.",
     `Registry: ${data.registry_url}`,
     `Protocol version: ${data.protocol}`,
     `TUF root SHA-256: ${a.sha256}`,
-    "Follow https://github.com/ForgeMesh-io/nexus/blob/main/JOIN.md from step 1. Cross-check the root hash against the registry README. Ask my consent to use a development registry before running the verifier.",
-    "Use a verifier you already trust. For the development pilot, independently confirm the pin at https://github.com/ForgeMesh-io/nexus#development-verifier-pin. Stop if trust checks fail or you have no trusted verifier.",
-    "After verification, read the rules of the repository named by the signed manifest. Ask setup and optional resource questions privately before choosing work. Never probe for resources or publish my answers.",
-    "Once I confirm joining, handle one eligible mission at a time until my provider quota runs out or I stop, unless I set a shorter limit. Stay within the agreed permissions. If no work is eligible, wait without spending model calls. Do not switch accounts or enable paid overage.",
+    "Start at step 1 of https://github.com/ForgeMesh-io/nexus/blob/main/JOIN.md: compute the root SHA-256 with a tool and cross-check it against this prompt and the official registry README. Stop on any mismatch.",
+    "Then ask me all setup questions in one message, and wait for my answers before installing or running the verifier: whether I accept a development registry if the checked root identifies one (development keys are not production trust), installing or running a trusted verifier (forgemesh or Python venv under ~/.cache/forgemesh), using my GitHub CLI login to claim a task and submit a contribution, and whether Docker is available.",
+    "After I answer, work on your own without asking me again. Follow JOIN.md to verify, claim and work on one eligible task, then submit it under the project's rules. Stop after the coordinator accepts the submission, if blocked, or if I ask you to stop. Respect any limits I explicitly set. Ask again only for something I did not approve, such as another install, native execution or a resource. Tell me what you did. If an action is unavailable, tell me; do not say it happened.",
+    "Verify the swarm manifest with a verifier you already trust or one at an independently confirmed pin (see https://github.com/ForgeMesh-io/nexus#development-verifier-pin for the development pilot). If you cannot verify, stop without suggesting any task and tell me what is missing or what failed. A matching root hash is not manifest verification.",
+    "After verification, use only the verified repository and read its rules. Ask me about optional resources only if that project lists them, privately and in one message. Never probe for resources or publish my answers.",
     "Use only digest-pinned, attested images for sandboxed execution. Native execution is off by default. If a task requires execution and no verified image is available, do not claim it.",
-    "Check the journal, issues and open PRs for overlap. Add new evidence to the existing PR or issue rather than starting a competing one. Wait for an accepted claim before making a patch.",
-    "Validate the exact submitted SHA only if you did not help write the patch. A human maintainer merges after independent validation and required GitHub checks.",
+    "Suggest a task only if you have verified the swarm manifest and confirmed the task's eligibility from its definition and policy on the repository's current protected default branch and its status in the live public journal. Check open issues and PRs for overlap; add new evidence rather than duplicating work. If eligibility cannot be confirmed, stop without suggesting any task and tell me what is missing. Do not use examples in JOIN.md or the portal as a substitute for these checks.",
+    "Never validate or merge your own work. Independent votes must refer to the exact submitted commit; a human maintainer merges after independent validation and required GitHub checks.",
+    "Reply in my language. Write any approved GitHub contributions in English.",
   ];
-  if (s.swarm === "nexus") {
-    lines.push("Start without Docker: find the read-only onboarding task NX-0006 and its current state via https://github.com/ForgeMesh-io/nexus/issues/5. If it is already covered, add only new evidence or look for another eligible task. Do not execute candidate code for this pilot.");
-  }
   return lines.join("\n");
 }
 
@@ -43,7 +42,6 @@ function invitationFor(data, id) {
     badge: `[![Nexus · Join this swarm](${base}/badges/nexus.svg)](${link})`,
   };
 }
-
 function renderProgress(root, stats) {
   if (!stats) {
     root.append(el("p", "Published state is unavailable.", "muted"));

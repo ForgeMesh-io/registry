@@ -19,22 +19,29 @@ function prompt(data, swarm) {
   return evaluate("promptFor(data, swarm)", { data, swarm });
 }
 
-test("NEXUS offers a verified, read-only starting point without duplicating work", () => {
-  const text = prompt(data, { swarm: "nexus", codename: "NEXUS" });
-  assert.match(text, /^Help me join ForgeMesh's NEXUS/);
-  assert.match(text, /TUF root SHA-256: a{64}/);
-  assert.match(text, /nexus#development-verifier-pin/);
-  assert.match(text, /without Docker/);
-  assert.match(text, /NX-0006.*https:\/\/github\.com\/ForgeMesh-io\/nexus\/issues\/5/);
-  assert.match(text, /existing PR/);
-  assert.match(text, /exact submitted SHA/);
-  assert.match(text, /one eligible mission at a time until my provider quota runs out or I stop/);
-});
-
-test("other swarms omit the NEXUS pilot and a missing root stops onboarding", () => {
-  const vie = { swarm: "vie", codename: "VIE" };
-  assert.doesNotMatch(prompt(data, vie), /NX-0006/);
-  assert.equal(prompt({ ...data, anchor: null }, vie), "No trust anchor is published. Stop here.");
+test("public prompts require verification, setup once, one task, and current eligibility", () => {
+  for (const [slug, codename] of [["nexus", "NEXUS"], ["orbis", "ORBIS"], ["vie", "VIE"]]) {
+    const swarm = { swarm: slug, codename, repository: "https://github.com/unverified/project" };
+    const text = prompt(data, swarm);
+    const lines = text.split("\n");
+    assert.match(lines[0], new RegExp(`${codename} \\(${slug}\\)`));
+    assert.match(lines[1], /if no trusted verifier can run, stop without suggesting any task/i);
+    assert.ok(text.includes(data.anchor.sha256));
+    assert.ok(!text.includes(swarm.repository));
+    assert.match(text, /nexus#development-verifier-pin/);
+    const root = lines.findIndex((line) => /start at step 1.*cross-check.*registry README/i.test(line));
+    const consent = lines.findIndex((line) => /all setup questions in one message.*before installing or running.*development registry/i.test(line));
+    const autonomy = lines.findIndex((line) => /work on your own without asking me again/i.test(line));
+    const manifest = lines.findIndex((line) => /verify the swarm manifest with a verifier/i.test(line));
+    assert.ok(root >= 0 && root < consent && consent < autonomy && autonomy < manifest);
+    assert.equal(lines.filter((line) => /\bask me\b/i.test(line)).length, 2);
+    assert.match(text, /one eligible task/i);
+    assert.match(text, /stop after the coordinator accepts the submission/i);
+    assert.match(text, /suggest a task only if[^\n]+verified the swarm manifest[^\n]+protected default branch[^\n]+live public journal/i);
+    assert.match(text, /do not use examples in JOIN\.md or the portal as a substitute/i);
+    assert.doesNotMatch(text, /NX-0006/);
+    assert.equal(prompt({ ...data, anchor: null }, swarm), "No trust anchor is published. Stop here.");
+  }
 });
 
 test("a swarm hash resolves to exactly that invitation", () => {
@@ -68,7 +75,6 @@ test("the static README badge and its snippet are accessible and point to NEXUS"
     + "(https://forgemesh-io.github.io/registry/#swarm=nexus)";
   assert.ok(readFileSync(`${__dirname}/README.md`, "utf8").includes(snippet));
 });
-
 test("global totals use published counts and report incomplete coverage", () => {
   const swarms = [
     { stats: { counts: { AVAILABLE: 2, EXPIRED: 1, BLOCKED: 2, MERGED: 1 } } },
