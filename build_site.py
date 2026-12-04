@@ -22,22 +22,39 @@ LEASED_OR_REVIEW = {"CLAIMED", "IN_PROGRESS", "CHANGES_REQUESTED", "SUBMITTED", 
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z")
 
 
-def fetch_state(repo_url: str) -> dict | None:
+def _fetch_state_json(repo_url: str, filename: str) -> dict | None:
     owner_repo = repo_url.removeprefix("https://github.com/")
-    url = f"https://raw.githubusercontent.com/{owner_repo}/forgemesh-state/state.json"
+    url = f"https://raw.githubusercontent.com/{owner_repo}/forgemesh-state/{filename}"
     try:
         with urllib.request.urlopen(url, timeout=30) as r:
-            state = json.loads(r.read())
-            if isinstance(state, dict) and isinstance(state.get("tasks"), dict):
-                return state
-            return None
+            data = json.loads(r.read())
+            return data if isinstance(data, dict) else None
     except (urllib.error.URLError, ValueError):
         return None
 
 
-def summarise(state: dict | None) -> dict | None:
-    if not state:
+def fetch_state(repo_url: str) -> dict | None:
+    state = _fetch_state_json(repo_url, "state.json")
+    return state if state and isinstance(state.get("tasks"), dict) else None
+
+
+def fetch_dashboard(repo_url: str) -> dict | None:
+    dash = _fetch_state_json(repo_url, "dashboard.json")
+    return dash if dash and dash.get("version") == 1 and isinstance(dash.get("counts"), dict) else None
+
+
+def summarise(state: dict | None, dashboard: dict | None = None) -> dict | None:
+    if not state and not dashboard:
         return None
+    if not state and dashboard:
+        return {
+            "as_of": dashboard.get("clock"),
+            "paused": dashboard.get("paused", False),
+            "counts": dashboard["counts"],
+            "active_participants": dashboard.get("active_participants", 0),
+            "oldest_in_validation": dashboard.get("oldest_submission"),
+            "tasks": [],
+        }
     counts: dict[str, int] = {}
     tasks = []
     oldest = None
@@ -50,6 +67,15 @@ def summarise(state: dict | None) -> dict | None:
             if at:
                 oldest = min(oldest or at, at)
     claimants = {t["claimant"].lower() for t in state["tasks"].values() if t["status"] in LEASED_OR_REVIEW and t.get("claimant")}
+    if dashboard:
+        return {
+            "as_of": dashboard.get("clock") or state.get("clock"),
+            "paused": bool(dashboard.get("paused", state.get("paused", False))),
+            "counts": dashboard["counts"],
+            "active_participants": dashboard.get("active_participants", len(claimants)),
+            "oldest_in_validation": dashboard.get("oldest_submission", oldest),
+            "tasks": tasks,
+        }
     return {"as_of": state.get("clock"), "paused": state.get("paused", False), "counts": counts,
             "active_participants": len(claimants), "oldest_in_validation": oldest, "tasks": tasks}
 
@@ -105,8 +131,9 @@ def main() -> None:
     states = []
     for s in cfg["swarms"]:
         state = None if args.offline else fetch_state(s["repository"])
+        dashboard = None if args.offline else fetch_dashboard(s["repository"])
         states.append((s["swarm"], state))
-        out["swarms"].append({**s, "stats": summarise(state)})
+        out["swarms"].append({**s, "stats": summarise(state, dashboard)})
     out["leaderboard"] = leaderboard(states)
     (SITE / "data").mkdir(parents=True, exist_ok=True)
     (SITE / "data" / "portal.json").write_text(json.dumps(out, indent=2) + "\n")

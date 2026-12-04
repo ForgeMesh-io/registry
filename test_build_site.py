@@ -29,6 +29,20 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(summarise({"tasks": {}})["tasks"], [])
         self.assertEqual(leaderboard([("nexus", None)]), [])
 
+    def test_summarise_prefers_prebuilt_dashboard_projection_when_available(self):
+        dash = {
+            "version": 1,
+            "clock": "2026-01-02T00:00:00Z",
+            "paused": True,
+            "counts": {"AVAILABLE": 4, "MERGED": 1},
+            "active_participants": 2,
+            "oldest_submission": None,
+        }
+        res = summarise(None, dash)
+        self.assertEqual(res["counts"], {"AVAILABLE": 4, "MERGED": 1})
+        self.assertTrue(res["paused"])
+        self.assertEqual(res["active_participants"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

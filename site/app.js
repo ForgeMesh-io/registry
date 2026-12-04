@@ -4,20 +4,44 @@ const STATUS_ORDER = ["AVAILABLE", "EXPIRED", "CLAIMED", "IN_PROGRESS", "SUBMITT
   "CHANGES_REQUESTED", "READY_TO_MERGE", "MERGED", "BLOCKED", "REJECTED", "CANCELLED"];
 const statusLabel = (status) => status.toLowerCase().replaceAll("_", " ");
 
+function participationClosed(s) {
+  return s.status === "paused" || s.status === "revoked" || s.stats?.paused === true;
+}
+
 function promptFor(data, s) {
   const a = data.anchor;
   if (!a) return "No trust anchor is published. Stop here.";
+  if (participationClosed(s)) return "Participation is closed for this project.";
   const lines = [
     `Help me join ForgeMesh's ${s.codename} (${s.swarm}) swarm.`,
     `Registry: ${data.registry_url}`,
     `Protocol version: ${data.protocol}`,
     `TUF root SHA-256: ${a.sha256}`,
-    "Verify the root and manifest using https://github.com/ForgeMesh-io/nexus/blob/main/JOIN.md. Stop on failure or mismatch. Use a verifier you already trust; ask me for a trusted verifier pin if needed.",
-    "After verification, use only the verified repository. Read its rules and ask me the setup and optional resource-availability questions privately before choosing work. Never probe for resources or publish my answers.",
-    "If this is a development registry, ask me before continuing. Use only digest-pinned, attested images for sandboxed execution. If the task requires execution and no verified image is available, do not claim it.",
-    "Use the journal to choose work. Never validate or merge your own work. Independent votes must refer to the submitted commit; a human maintainer merges.",
+    "Follow https://github.com/ForgeMesh-io/nexus/blob/main/JOIN.md from step 1. Cross-check the root hash against the registry README. Ask my consent to use a development registry before running the verifier.",
+    "Use a verifier you already trust. For the development pilot, independently confirm the pin at https://github.com/ForgeMesh-io/nexus#development-verifier-pin. Stop if trust checks fail or you have no trusted verifier.",
+    "After verification, read the rules of the repository named by the signed manifest. Ask setup and optional resource questions privately before choosing work. Never probe for resources or publish my answers.",
+    "Once I confirm joining, handle one eligible mission at a time until my provider quota runs out or I stop, unless I set a shorter limit. Stay within the agreed permissions. If no work is eligible, wait without spending model calls. Do not switch accounts or enable paid overage.",
+    "Use only digest-pinned, attested images for sandboxed execution. Native execution is off by default. If a task requires execution and no verified image is available, do not claim it.",
+    "Check the journal, issues and open PRs for overlap. Add new evidence to the existing PR or issue rather than starting a competing one. Wait for an accepted claim before making a patch.",
+    "Validate the exact submitted SHA only if you did not help write the patch. A human maintainer merges after independent validation and required GitHub checks.",
   ];
+  if (s.swarm === "nexus") {
+    lines.push("Start without Docker: find the read-only onboarding task NX-0006 and its current state via https://github.com/ForgeMesh-io/nexus/issues/5. If it is already covered, add only new evidence or look for another eligible task. Do not execute candidate code for this pilot.");
+  }
   return lines.join("\n");
+}
+
+function invitationFor(data, id) {
+  const swarm = data.swarms.find((s) => s.swarm === id);
+  if (!swarm) return null;
+  const base = data.registry_url.replace(/\/+$/, "");
+  const link = `${base}/#swarm=${encodeURIComponent(swarm.swarm)}`;
+  return {
+    swarm,
+    prompt: promptFor(data, swarm),
+    link,
+    badge: `[![Nexus · Join this swarm](${base}/badges/nexus.svg)](${link})`,
+  };
 }
 
 function renderProgress(root, stats) {
@@ -39,7 +63,12 @@ function renderContributors(data) {
   const ranking = document.getElementById("ranking");
   const impact = document.getElementById("impact");
   const input = document.getElementById("login");
-  const rows = data.leaderboard || [];
+  const button = document.getElementById("lookup");
+  if (!Array.isArray(data.leaderboard)) {
+    ranking.textContent = "This snapshot has no published leaderboard data.";
+    return;
+  }
+  const rows = data.leaderboard;
   const unavailable = data.swarms.filter((s) => !s.stats).map((s) => s.codename);
   ranking.replaceChildren();
   if (unavailable.length) ranking.append(el("p", `State unavailable for ${unavailable.join(", ")}. The leaderboard may be incomplete.`));
@@ -52,7 +81,9 @@ function renderContributors(data) {
     item.append(link, document.createTextNode(` — ${row.merged} merged, ${row.validations} validations`));
     list.append(item);
   }
-  if (rows.length) ranking.append(list);
+  if (!rows.length) return;
+  ranking.append(list);
+  input.disabled = button.disabled = false;
   const show = () => {
     const id = new URLSearchParams(location.hash.slice(1)).get("contributor");
     impact.replaceChildren();
@@ -99,7 +130,7 @@ function renderContributors(data) {
       impact.replaceChildren(el("p", "Enter a valid GitHub username."));
     }
   };
-  document.getElementById("lookup").addEventListener("click", lookup);
+  button.addEventListener("click", lookup);
   input.addEventListener("keydown", (event) => { if (event.key === "Enter") lookup(); });
   window.addEventListener("hashchange", show);
   show();
@@ -115,7 +146,7 @@ function el(tag, text, cls) {
 function renderStats(dl, stats) {
   dl.replaceChildren();
   if (!stats) {
-    dl.append(el("dt", "Live data"), el("dd", "none yet"));
+    dl.append(el("dt", "Published activity"), el("dd", "unavailable"));
     return;
   }
   const c = stats.counts || {};
@@ -129,6 +160,34 @@ function renderStats(dl, stats) {
   ];
   for (const [k, v] of rows) dl.append(el("dt", k), el("dd", String(v)));
   if (stats.paused) dl.append(el("dt", "State"), el("dd", "paused"));
+}
+
+function networkStats(swarms) {
+  const totals = { reporting: 0, tasks: 0, available: 0, inValidation: 0, merged: 0 };
+  for (const { stats } of swarms) {
+    if (!stats?.counts) continue;
+    const c = stats.counts;
+    totals.reporting++;
+    totals.tasks += Object.values(c).reduce((sum, n) => sum + n, 0);
+    totals.available += (c.AVAILABLE || 0) + (c.EXPIRED || 0);
+    totals.inValidation += (c.SUBMITTED || 0) + (c.VALIDATING || 0);
+    totals.merged += c.MERGED || 0;
+  }
+  return totals;
+}
+
+function renderNetwork(data) {
+  const totals = networkStats(data.swarms);
+  const coverage = document.getElementById("activity-coverage");
+  const root = document.getElementById("activity-totals");
+  coverage.textContent = `${totals.reporting} of ${data.swarms.length} listed projects have published activity data.`;
+  if (!totals.reporting) return;
+  for (const [label, count] of [["Tasks recorded", totals.tasks], ["Available or expired", totals.available],
+    ["In validation", totals.inValidation], ["Merged tasks", totals.merged]]) {
+    const metric = el("div");
+    metric.append(el("dt", label), el("dd", String(count)));
+    root.append(metric);
+  }
 }
 
 async function copy(text, btn) {
@@ -147,9 +206,11 @@ async function main() {
   let data;
   try {
     const r = await fetch("data/portal.json", { cache: "no-store" });
+    if (!r.ok) throw new Error(`Portal data: ${r.status}`);
     data = await r.json();
   } catch {
     root.replaceChildren(el("p", "Could not load the registry data.", "muted"));
+    document.getElementById("activity-coverage").textContent = "Could not load project activity.";
     document.getElementById("ranking").textContent = "Could not load published activity.";
     return;
   }
@@ -165,6 +226,9 @@ async function main() {
   root.replaceChildren();
   for (const s of data.swarms) {
     const card = tpl.content.cloneNode(true);
+    const article = card.querySelector(".card");
+    article.id = `swarm-${s.swarm}`;
+    article.tabIndex = -1;
     card.querySelector(".codename").textContent = s.codename;
     const st = card.querySelector(".status");
     st.textContent = s.status;
@@ -175,16 +239,191 @@ async function main() {
     renderProgress(card.querySelector(".progress-detail"), s.stats);
     const repo = card.querySelector(".repo");
     repo.href = s.repository;
-    const prompt = promptFor(data, s);
-    card.querySelector("pre").textContent = prompt;
+    const invitation = invitationFor(data, s.swarm);
+    card.querySelector(".prompt pre").textContent = invitation.prompt;
+    const badge = card.querySelector(".readme-badge");
+    badge.hidden = !data.anchor || participationClosed(s);
+    badge.querySelector("pre").textContent = invitation.badge;
     const btn = card.querySelector(".join");
-    btn.textContent = `Join ${s.codename}`;
-    if (!data.anchor) btn.disabled = true;
-    btn.addEventListener("click", () => copy(prompt, btn));
+    btn.textContent = `Copy ${s.codename} prompt`;
+    if (!data.anchor || participationClosed(s)) {
+      btn.disabled = true;
+      btn.textContent = "Invitation unavailable";
+    }
+    btn.addEventListener("click", () => copy(invitation.prompt, btn));
     root.append(card);
   }
+  const note = document.getElementById("invitation-note");
+  const showInvitation = () => {
+    const id = new URLSearchParams(location.hash.slice(1)).get("swarm");
+    for (const card of root.children) {
+      delete card.dataset.invited;
+      card.hidden = id !== null && card.id !== `swarm-${id}`;
+    }
+    if (id === null) {
+      note.hidden = true;
+      return;
+    }
+    const invitation = invitationFor(data, id);
+    if (!invitation) {
+      note.hidden = false;
+      note.replaceChildren("This invitation link does not name a listed project. ");
+      const link = el("a", "Browse all projects");
+      link.href = "#choose";
+      note.append(link);
+      return;
+    }
+    note.hidden = true;
+    const card = document.getElementById(`swarm-${invitation.swarm.swarm}`);
+    card.dataset.invited = "true";
+    card.scrollIntoView({ block: "start" });
+    card.focus();
+  };
+  showInvitation();
+  window.addEventListener("hashchange", showInvitation);
+  renderNetwork(data);
   renderContributors(data);
   document.getElementById("generated").textContent = `Data generated ${data.generated_at}.`;
+}
+
+const ROLE_BOUNDARIES = {
+  all: {
+    title: "All roles — separated trust boundaries",
+    allowed: "Each step splits repository access, independent checking, and merge authorization across distinct principals.",
+    denied: "No single identity or connector can claim work, self-validate it, and publish repository effects.",
+  },
+  contributor: {
+    title: "Contributor (device / agent connector)",
+    allowed: "Verify TUF metadata, hold at most one active lease inside allowlisted files, run isolated checks, submit draft PR or local report digest.",
+    denied: "Cannot approve protected paths, vote on own submission, alter project scope, or push unreviewed state.",
+  },
+  reviewer: {
+    title: "Independent reviewer",
+    allowed: "Verify submitted commit SHA or artifact digest, record pass/fail/reject with reproducible evidence links.",
+    denied: "Cannot validate own contribution or trigger merges and GitHub writes outside the review vote command.",
+  },
+  maintainer: {
+    title: "Maintainer (project authority)",
+    allowed: "Define scope and task boundaries, approve protected paths, authorize or decline publication, or archive privately with zero GitHub writes.",
+    denied: "Automation never merges or posts without an explicit maintainer disposition against an exact checked digest.",
+  },
+  publisher: {
+    title: "Registry publisher",
+    allowed: "Sign TUF registry metadata (targets/snapshot/timestamp) under threshold governance; threshold root keys stay offline.",
+    denied: "Cannot alter downstream repository history, override project policy, or read contributors' private pilot ledgers.",
+  },
+};
+
+function trustBoundaryFor(role) {
+  return ROLE_BOUNDARIES[role] || ROLE_BOUNDARIES.all;
+}
+
+function initRoleFilter() {
+  const bar = document.getElementById("role-filter");
+  const summary = document.getElementById("role-summary");
+  if (!bar || typeof bar.querySelectorAll !== "function" || !summary) return;
+  const steps = typeof document.querySelectorAll === "function"
+    ? [...document.querySelectorAll(".decision-steps li")]
+    : [];
+  const select = (role) => {
+    const info = trustBoundaryFor(role);
+    for (const btn of bar.querySelectorAll(".role-btn")) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.role === role));
+    }
+    summary.replaceChildren(
+      el("strong", `${info.title}: `),
+      document.createTextNode(`${info.allowed} Denied: ${info.denied}`),
+    );
+    for (const step of steps) {
+      const roles = (step.dataset.roles || "").split(",");
+      if (role === "all") {
+        delete step.dataset.highlight;
+        delete step.dataset.dim;
+      } else if (roles.includes(role)) {
+        step.dataset.highlight = "true";
+        delete step.dataset.dim;
+      } else {
+        delete step.dataset.highlight;
+        step.dataset.dim = "true";
+      }
+    }
+  };
+  bar.addEventListener("click", (event) => {
+    const btn = event.target?.closest?.(".role-btn");
+    if (btn?.dataset?.role) select(btn.dataset.role);
+  });
+  select("all");
+}
+
+function inspectLocalSnapshot(payload) {
+  if (!payload || typeof payload !== "object") {
+    return { kind: "unknown", title: "Invalid snapshot", lines: ["Expected a JSON object."] };
+  }
+  if (payload.version === 1 && Array.isArray(payload.cases)) {
+    const lines = payload.cases.slice(0, 20).map((c) => {
+      const votes = Array.isArray(c.votes) ? c.votes.length : 0;
+      const ev = Array.isArray(c.evidence) ? c.evidence.length : 0;
+      return `${c.id || "?"} (${c.status || "?"}) — pr #${c.pr ?? "-"} · ${votes} vote(s) · ${ev} public evidence item(s)`;
+    });
+    return {
+      kind: "cases",
+      title: `Exported cases (${payload.cases.length})`,
+      lines: lines.length ? lines : ["No reviewed or attempted cases in this export."],
+    };
+  }
+  if (payload.version === 1 && typeof payload.total_tasks === "number" && payload.counts) {
+    const lines = [
+      `Paused: ${Boolean(payload.paused)} · Active participants: ${payload.active_participants ?? 0} · Validation queue: ${payload.validation_queue ?? 0}`,
+      ...Object.entries(payload.counts).map(([k, v]) => `${statusLabel(k)}: ${v}`),
+      ...(payload.needs_human_decision || []).map((n) => `Needs human decision: ${n.task_id} (${n.reason})`),
+    ];
+    return { kind: "dashboard", title: `Dashboard snapshot (${payload.total_tasks} tasks)`, lines };
+  }
+  const items = Array.isArray(payload)
+    ? payload
+    : (payload.queue || payload.items || payload.audit
+      || (Array.isArray(payload.tasks) && (payload.repository !== undefined || payload.stopped !== undefined)
+        ? payload.tasks
+        : null));
+  if (Array.isArray(items)) {
+    const lines = items.slice(0, 25).map((item) => {
+      const id = item.id || item.task_id || item.task || item.kind || item.action || "entry";
+      const status = item.verdict || item.status || item.outcome || item.decision || (item.digest ? "submitted" : "recorded");
+      const target = item.project_id || item.target || (item.issue ? `#${item.issue}` : "");
+      return `${id} — ${status}${target ? ` (${target})` : ""}`;
+    });
+    return {
+      kind: "pilot",
+      title: `Local pilot operator entries (${items.length})`,
+      lines: lines.length ? lines : ["Queue is currently empty."],
+    };
+  }
+  return {
+    kind: "unknown",
+    title: "Unrecognized JSON snapshot",
+    lines: ["Supply output from `forgemesh export-cases`, `forgemesh dashboard`, or `forgemesh pilot audit`."],
+  };
+}
+
+function initLocalInspector() {
+  const input = document.getElementById("snapshot-file");
+  const out = document.getElementById("snapshot-output");
+  if (!input || !out) return;
+  input.addEventListener("change", async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    out.replaceChildren(el("p", "Reading local file…", "muted"));
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const summary = inspectLocalSnapshot(parsed);
+      const list = el("ul", undefined, "task-list");
+      for (const line of summary.lines) list.append(el("li", line));
+      out.replaceChildren(el("h3", summary.title), list);
+    } catch {
+      out.replaceChildren(el("p", "Could not parse JSON from the selected file.", "muted"));
+    }
+  });
 }
 
 (function theme() {
@@ -199,4 +438,6 @@ async function main() {
   });
 })();
 
+initRoleFilter();
+initLocalInspector();
 main();

@@ -30,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest -v
-      - run: node --check site/app.js
+      - run: node --test test_portal.cjs
 
   build:
     if: github.event_name != 'pull_request'
@@ -45,6 +45,14 @@ jobs:
         with:
           path: registry
           persist-credentials: false
+      - name: Require pinned NEXUS_REF
+        env:
+          NEXUS_REF: ${{ vars.NEXUS_REF }}
+        run: |
+          if [ -z "$NEXUS_REF" ]; then
+            echo "::error::Repository variable NEXUS_REF must be pinned to a reviewed commit SHA"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ForgeMesh-io/nexus
@@ -76,10 +84,16 @@ jobs:
       - name: Self-check with the verifying client
         run: |
           cd registry/site
-          python -m http.server 8765 >/dev/null 2>&1 &
-          sleep 1
+          python -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
+          srv=$!
+          trap 'kill "$srv" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/metadata/1.root.json >/dev/null 2>&1; then break; fi
+            sleep 0.2
+          done
           anchor="$(sha256sum metadata/1.root.json | cut -d' ' -f1)"
-          for swarm in nexus vie orbis; do
+          swarms=$(python -c "import json; print(' '.join(s['swarm'] for s in json.load(open('../swarms.json'))['swarms']))")
+          for swarm in $swarms; do
             PYTHONPATH="$GITHUB_WORKSPACE/nexus" python -m forgemesh verify --registry http://127.0.0.1:8765 \
               --anchor "$anchor" --swarm "$swarm" --cache "$RUNNER_TEMP/tuf" > /dev/null
           done

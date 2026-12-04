@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="28" viewBox="0 0 196 28" role="img" aria-labelledby="badge-title badge-desc">
+  <title id="badge-title">Nexus · Join this swarm</title>
+  <desc id="badge-desc">Static signpost to the NEXUS invitation on the ForgeMesh registry portal. It does not grant access or prove enrolment.</desc>
+  <rect width="196" height="28" rx="6" fill="#16181d"/>
+  <rect x="76" width="120" height="28" rx="6" fill="#e0562b"/>
+  <rect x="76" width="10" height="28" fill="#e0562b"/>
+  <text x="38" y="19" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#f6f5f2">Nexus</text>
+  <text x="136" y="19" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#ffffff">Join this swarm</text>
+</svg>
