@@ -11,9 +11,9 @@ import argparse
 import hashlib
 import json
 import re
-import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -27,20 +27,50 @@ def _fetch_state_json(repo_url: str, filename: str) -> dict | None:
     url = f"https://raw.githubusercontent.com/{owner_repo}/forgemesh-state/{filename}"
     try:
         with urllib.request.urlopen(url, timeout=30) as r:
-            data = json.loads(r.read())
+            raw = r.read(8 * 1024 * 1024 + 1)
+            if len(raw) > 8 * 1024 * 1024:
+                return None
+            data = json.loads(raw)
             return data if isinstance(data, dict) else None
-    except (urllib.error.URLError, ValueError):
+    except (OSError, HTTPException, ValueError, RecursionError):
         return None
+
+
+def valid_projection(data: dict | None) -> bool:
+    if not data or type(data.get("version")) is not int or data["version"] != 1 or type(data.get("paused")) is not bool:
+        return False
+    try:
+        datetime.strptime(data.get("clock"), "%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def fetch_state(repo_url: str) -> dict | None:
     state = _fetch_state_json(repo_url, "state.json")
-    return state if state and isinstance(state.get("tasks"), dict) else None
+    if not valid_projection(state) or not isinstance(state.get("tasks"), dict):
+        return None
+    for task in state["tasks"].values():
+        if not isinstance(task, dict) or not all(isinstance(task.get(k), str) for k in ("status", "display_status")):
+            return None
+        if task.get("claimant") is not None and not isinstance(task["claimant"], str):
+            return None
+        sub = task.get("submission")
+        if sub is not None and (not isinstance(sub, dict) or not isinstance(sub.get("at", ""), str)):
+            return None
+        votes = task.get("votes", {})
+        if not isinstance(votes, dict) or not all(isinstance(v, dict) for v in votes.values()):
+            return None
+    return state
 
 
 def fetch_dashboard(repo_url: str) -> dict | None:
     dash = _fetch_state_json(repo_url, "dashboard.json")
-    return dash if dash and dash.get("version") == 1 and isinstance(dash.get("counts"), dict) else None
+    if not valid_projection(dash) or not isinstance(dash.get("counts"), dict):
+        return None
+    if not all(type(n) is int and n >= 0 for n in [*dash["counts"].values(), dash.get("active_participants", 0)]):
+        return None
+    return dash
 
 
 def summarise(state: dict | None, dashboard: dict | None = None) -> dict | None:

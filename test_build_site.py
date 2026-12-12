@@ -1,12 +1,27 @@
 import json
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import check_callers
-from build_site import check_manifest, leaderboard, summarise
+from build_site import check_manifest, fetch_dashboard, fetch_state, leaderboard, summarise
 
 
 class PortalTests(unittest.TestCase):
+    def test_invalid_project_data_cannot_stop_renewal_or_open_an_invitation(self):
+        state = {"version": 1, "clock": "2026-12-12T02:00:00Z", "paused": False, "tasks": {}}
+        task = {"status": "AVAILABLE", "display_status": "AVAILABLE"}
+        with patch("build_site._fetch_state_json") as fetch:
+            for change in [{"version": 2}, {"paused": None}, {"clock": "2026-02-31T02:00:00Z"},
+                           {"tasks": {"T": None}}, {"tasks": {"T": {**task, "votes": {"a": None}}}},
+                           {"tasks": {"T": {**task, "submission": []}}}]:
+                fetch.return_value = {**state, **change}
+                self.assertIsNone(fetch_state("project"), change)
+            fetch.return_value = {**state, "tasks": {"T": task}}
+            self.assertEqual(fetch_state("project"), fetch.return_value)
+            fetch.return_value = {**state, "counts": {"AVAILABLE": -1}}
+            self.assertIsNone(fetch_dashboard("project"))
+
     def test_alignment_rejects_a_different_pages_toolchain(self):
         card = json.loads((Path(__file__).parent / 'swarms.json').read_text())["swarms"][0]
         with self.assertRaisesRegex(ValueError, "NEXUS_REF"):
