@@ -3,7 +3,8 @@
 import json
 import os
 import re
-from urllib.request import Request, urlopen
+from functools import cache
+from urllib.request import urlopen
 
 from build_site import HERE, check_manifest
 
@@ -20,9 +21,9 @@ def matches(template: str, caller: str, pin: str) -> bool:
     return lines(caller) in (lines(expected), lines(scheduled))
 
 
+@cache
 def read_public(path: str) -> str:
-    request = Request(f"https://api.github.com/repos/{path}", headers={"Accept": "application/vnd.github.raw+json"})
-    with urlopen(request, timeout=20) as response:
+    with urlopen(f"https://raw.githubusercontent.com/{path}", timeout=20) as response:
         return response.read().decode()
 
 
@@ -37,8 +38,8 @@ def check(card: dict, protocol: int, pages_ref: str | None) -> None:
     if pages_ref is not None and pages_ref != pin:
         raise ValueError(f"{repo}: Pages NEXUS_REF differs from {pin}")
     path = ".github/workflows/forgemesh.yml"
-    template = read_public(f"ForgeMesh-io/nexus/contents/templates/swarm/{path}?ref={pin}")
-    caller = read_public(f"{repo}/contents/{path}")
+    template = read_public(f"ForgeMesh-io/nexus/{pin}/templates/swarm/{path}")
+    caller = read_public(f"{repo}/HEAD/{path}")
     if not matches(template, caller, pin):
         raise ValueError(f"{repo}: caller differs from the template at {pin}")
     print(f"{repo}: caller matches {pin}")
