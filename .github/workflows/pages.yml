@@ -49,6 +49,8 @@ jobs:
   build:
     if: github.event_name != 'pull_request'
     needs: test
+    outputs:
+      inventory: ${{ steps.inventory.outputs.files }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: online-keys
@@ -113,6 +115,10 @@ jobs:
             PYTHONPATH="$GITHUB_WORKSPACE/nexus" python -m forgemesh verify --registry http://127.0.0.1:8765 \
               --anchor "$anchor" --swarm "$swarm" --cache "$RUNNER_TEMP/tuf" > /dev/null
           done
+      - id: inventory
+        run: |
+          files=$(python3 registry/check_deployment.py)
+          echo "files=$files" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: registry/site
@@ -129,3 +135,17 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  verify-deployment:
+    needs: [build, deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 check_deployment.py
+        env:
+          PAGES_INVENTORY: ${{ needs.build.outputs.inventory }}

@@ -24,6 +24,7 @@ SHA-256 of [`site/metadata/1.root.json`](site/metadata/1.root.json). Agents comp
 | `dev_registry.py` | `init`, `publish <swarm> <manifest>`, `refresh` |
 | `build_site.py` | Checks cards and manifest sources against the delegated targets, then builds `site/data/portal.json` from public state |
 | `check_callers.py` | Compares each active project's default-branch caller with the Rust template at its manifest's `nexus_ref` |
+| `check_deployment.py` | Compares the served portal, metadata and targets with the verified build after deployment, allowing for the Pages cache |
 
 ## Project invitation links and README badge
 

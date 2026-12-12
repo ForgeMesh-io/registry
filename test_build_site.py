@@ -1,4 +1,5 @@
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -9,6 +10,25 @@ from build_site import check_manifest, fetch_dashboard, fetch_state, leaderboard
 
 
 class PortalTests(unittest.TestCase):
+    def test_deployment_check_rejects_stale_pages_or_missing_delegated_target(self):
+        import check_deployment
+
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp)
+            for path in ("metadata/timestamp.json", "targets/swarms/test/current.manifest.json", "data/portal.json", "app.js", "index.html"):
+                (site / path).parent.mkdir(parents=True, exist_ok=True)
+                (site / path).write_text("current")
+            expected = check_deployment.inventory(site)
+            check_deployment.verify(site.as_uri(), expected)
+            for path in ("data/portal.json", "metadata/timestamp.json", "app.js", "index.html"):
+                (site / path).write_text("stale")
+                with self.assertRaisesRegex(ValueError, path):
+                    check_deployment.verify(site.as_uri(), expected)
+                (site / path).write_text("current")
+            (site / "targets/swarms/test/current.manifest.json").unlink()
+            with self.assertRaises(OSError):
+                check_deployment.verify(site.as_uri(), expected)
+
     def test_only_projects_with_confirmed_callers_offer_invitations(self):
         state = {"clock": "2026-12-12T02:00:00Z", "paused": False, "tasks": {}}
         template = "uses: workflow@__NEXUS_SHA__\nnexus-ref: __NEXUS_SHA__"
