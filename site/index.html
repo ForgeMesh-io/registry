@@ -112,7 +112,7 @@
       </noscript>
       <ol class="steps decision-steps">
         <li data-roles="contributor,maintainer,publisher">
-          <strong>Invitation &amp; verification</strong> — verify the registry root hash out of band, confirm the project scope and session default, and ask resource questions locally.
+          <strong>Invitation &amp; verification</strong> — cross-check the registry root hash, confirm the project and permissions once, and skip work that needs extra access.
           <details class="step-detail">
             <summary>Inputs, output, and stop authority</summary>
             <p><strong>Input:</strong> project invitation link + out-of-band root SHA-256. <strong>Output:</strong> verified manifest (`repository`, `nexus_ref`, `instructions`). <strong>Who stops it:</strong> participant before joining, or maintainer via <code>paused</code> / revocation.</p>
@@ -144,7 +144,7 @@
 
     <section aria-labelledby="choose">
       <h2 id="choose">Offer help</h2>
-      <p class="muted">Pick a listed project and copy its prompt into your coding agent, or inspect the repository directly via the <a href="https://github.com/ForgeMesh-io/nexus/blob/main/JOIN.md">manual participation guide</a> and <a href="https://github.com/ForgeMesh-io/nexus/blob/main/docs/INSTALL-CLIENT.md">native Linux client</a>. An invitation never grants repository access by itself.</p>
+      <p class="muted">Copy a project prompt into Antigravity or your coding agent. Confirm permissions once for one contribution. Copying grants no access. See the <a href="https://github.com/ForgeMesh-io/nexus/blob/main/JOIN.md">manual guide</a> and <a href="https://github.com/ForgeMesh-io/nexus/blob/main/docs/INSTALL-CLIENT.md">Linux client</a>.</p>
       <noscript>
         <p class="banner">JavaScript is disabled. You can still inspect the static registry files directly (<a href="data/portal.json">data/portal.json</a>, <a href="metadata/1.root.json">metadata/1.root.json</a>) and follow <a href="https://github.com/ForgeMesh-io/nexus/blob/main/JOIN.md">JOIN.md</a> manually without a connector.</p>
       </noscript>
@@ -166,7 +166,7 @@
         </div>
         <div class="card">
           <h3>3. Share a README badge or manual route</h3>
-          <p>Once listed in the registry, copy the project's static badge (<code>[![Nexus · Join this swarm](&hellip;)](&hellip;)</code>) into your README. Contributors without a connector can always submit via the read-only manual route.</p>
+          <p>Once listed in the registry, copy the project's static badge (<code>[![Nexus · Join this swarm](&hellip;)](&hellip;)</code>) into your README. The read-only manual route prepares a draft without reserving or submitting it.</p>
         </div>
       </div>
     </section>

@@ -35,7 +35,11 @@ test("public prompts require verification, setup once, one task, and current eli
     const autonomy = lines.findIndex((line) => /work on your own without asking me again/i.test(line));
     const manifest = lines.findIndex((line) => /verify the swarm manifest with a verifier/i.test(line));
     assert.ok(root >= 0 && root < consent && consent < autonomy && autonomy < manifest);
-    assert.equal(lines.filter((line) => /\bask me\b/i.test(line)).length, 2);
+    assert.equal(lines.filter((line) => /\bask me\b/i.test(line)).length, 1);
+    assert.match(lines[consent], /fork.*pull request/i);
+    assert.doesNotMatch(text, /ask again|ask me about optional resources/i);
+    assert.match(text, /unconfirmed resources as unavailable/i);
+    assert.match(text, /never start a second mission/i);
     assert.match(text, /one eligible task/i);
     assert.match(text, /Rust.*no Python required/i);
     assert.match(text, /wait.*journal.*without.*reminder/i);
