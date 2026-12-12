@@ -12,7 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
-from build_site import HERE, SITE, check_manifest, metadata_expiry
+from build_site import HERE, SITE, anchor, check_manifest, metadata_expiry, root_environment
 
 
 def compare_target(manifest, verified):
@@ -26,8 +26,8 @@ def verify_build():
     cfg = json.loads((HERE / "swarms.json").read_bytes())
     portal = json.loads((SITE / "data/portal.json").read_bytes())
     deadlines = {s["swarm"]: s["metadata_expires"] for s in portal["swarms"]}
-    anchor = registry.sha256_file(SITE / "metadata/1.root.json")
-    if f"\n{anchor}\n" not in (HERE / "README.md").read_text():
+    trust = anchor()
+    if not trust or portal['anchor'] != trust or f"\n{trust['sha256']}\n" not in (HERE / "README.md").read_text():
         raise ValueError("Build root differs from the announced trust anchor")
     handler = partial(SimpleHTTPRequestHandler, directory=SITE)
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, tempfile.TemporaryDirectory() as cache:
@@ -38,12 +38,20 @@ def verify_build():
                 manifest = check_manifest(card, cfg["protocol"])
                 config.validate(manifest, "manifest")
                 # Publication must authenticate signed revocations that a join command correctly rejects.
-                verified = registry.fetch_verified(f"{base}/metadata/", f"{base}/targets/", anchor,
+                verified = registry.fetch_verified(f"{base}/metadata/", f"{base}/targets/", trust['sha256'],
                                                    card["swarm"], "manifest.json", Path(cache))
                 compare_target(manifest, verified)
                 swarm = card["swarm"]
                 if deadlines[swarm] != metadata_expiry(swarm, Path(cache) / "metadata"):
                     raise ValueError(f"{swarm}: invitation expiry differs from verified metadata")
+            metadata = Path(cache) / 'metadata'
+            current = json.loads((metadata / 'root.json').read_bytes())['signed']
+            if current != json.loads((SITE / 'metadata/root.json').read_bytes())['signed']:
+                raise ValueError('Published root differs from verified root')
+            for version in range(1, current['version'] + 1):
+                root = json.loads((metadata / 'root_history' / f'{version}.root.json').read_bytes())
+                if root_environment(root['signed']) != trust['environment']:
+                    raise ValueError('Root rotation cannot switch trust environments')
         finally:
             server.shutdown()
 

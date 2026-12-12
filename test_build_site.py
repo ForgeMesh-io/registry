@@ -10,6 +10,29 @@ from build_site import check_manifest, fetch_dashboard, fetch_state, leaderboard
 
 
 class PortalTests(unittest.TestCase):
+    def test_root_policy_rejects_weakened_threshold_or_shared_key_material(self):
+        signed = json.loads((build_site.SITE / 'metadata/1.root.json').read_bytes())['signed']
+        with tempfile.TemporaryDirectory() as tmp, patch.object(build_site, 'SITE', Path(tmp)):
+            path = Path(tmp) / 'metadata/1.root.json'
+            path.parent.mkdir()
+            for change in ('threshold', 'duplicate', 'online', 'snapshot', 'unknown'):
+                root = json.loads(json.dumps(signed))
+                roles = root['roles']
+                first, second, _ = roles['root']['keyids']
+                if change == 'threshold':
+                    roles['root']['threshold'] = 1
+                elif change == 'duplicate':
+                    root['keys'][second] = root['keys'][first]
+                elif change == 'online':
+                    roles['timestamp']['keyids'] = roles['targets']['keyids']
+                elif change == 'snapshot':
+                    root['consistent_snapshot'] = False
+                else:
+                    root['x-forgemesh'] = {'environment': 'staging'}
+                path.write_text(json.dumps({'signed': root}))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    build_site.anchor()
+
     def test_invitations_expire_with_the_first_required_role_per_swarm(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(build_site, 'SITE', Path(tmp)):
             meta = Path(tmp) / 'metadata'

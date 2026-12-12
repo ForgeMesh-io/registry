@@ -65,6 +65,8 @@ python3 -m venv .venv && .venv/bin/pip install --require-hashes --no-deps -r doc
 
 The `pages` workflow re-signs `snapshot` and `timestamp` every day. Before deployment the Python TUF client checks every target against the announced root and the intended manifest. This includes signed revocations: they must be published even though a participant must refuse them. A read-only job then checks the public files against the build's SHA-256 inventory.
 
+Each root in the verified chain must use consistent snapshots, two of three root keys and one separate key each for targets, snapshot and timestamp. The build compares public key material, the current root and the portal's trust announcement. These checks cannot establish offline custody. Switching from development to production requires an independently announced new anchor, never a rotation of the development root.
+
 Run `NEXUS_REF="$(gh variable get NEXUS_REF -R ForgeMesh-io/registry)" python3 check_callers.py` to compare Pages, signed pins and caller templates. This read-only check runs separately so a GitHub API outage cannot block metadata renewal. It checks template alignment, not signatures or workflow health.
 
 The build checks each caller against the signed pin and template. An unavailable or mismatched caller closes that invitation without hiding statistics or blocking renewal. The portal also disables invitations when state is missing, invalid, over five minutes ahead of the browser clock or at least 48 hours old. A pause in either projection closes participation. Check the project's latest coordinator run and `forgemesh-state` branch before restoring service. A fresh projection is still not an accepted claim.

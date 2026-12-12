@@ -144,13 +144,32 @@ def leaderboard(swarms):
     return sorted(people.values(), key=lambda row: (-row["merged"], -row["validations"], row["login"].lower()))
 
 
+def root_environment(signed: dict) -> str:
+    env = signed.get('x-forgemesh', {}).get('environment', 'production')
+    if env not in ('development', 'production') or signed['consistent_snapshot'] is not True:
+        raise ValueError('Unknown trust environment or inconsistent snapshot policy')
+    public = set()
+    for role, count, threshold in [('root', 3, 2), ('targets', 1, 1), ('snapshot', 1, 1), ('timestamp', 1, 1)]:
+        spec = signed['roles'][role]
+        if len(spec['keyids']) != count or spec['threshold'] != threshold:
+            raise ValueError(f'{role}: expected {threshold}-of-{count} signing policy')
+        for keyid in spec['keyids']:
+            key = signed['keys'][keyid]['keyval']['public'].strip()
+            if re.fullmatch('[a-fA-F0-9]+', key):
+                key = key.lower()
+            if not key or key in public:
+                raise ValueError(f'{role}: missing or reused public key')
+            public.add(key)
+    return env
+
+
 def anchor() -> dict | None:
     root = SITE / "metadata" / "1.root.json"
     if not root.exists():
         return None
-    data = json.loads(root.read_bytes())
-    env = data["signed"].get("x-forgemesh", {}).get("environment", "production")
-    return {"sha256": hashlib.sha256(root.read_bytes()).hexdigest(), "environment": env}
+    data = root.read_bytes()
+    env = root_environment(json.loads(data)['signed'])
+    return {"sha256": hashlib.sha256(data).hexdigest(), "environment": env}
 
 
 def metadata_expiry(swarm: str, meta: Path | None = None) -> str:
