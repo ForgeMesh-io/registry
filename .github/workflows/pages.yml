@@ -16,7 +16,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: pages
+  group: pages-${{ github.event.pull_request.number || 'deployment' }}
   cancel-in-progress: false
 
 jobs:
@@ -25,16 +25,65 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    env:
+      NEXUS_REF: ${{ vars.NEXUS_REF }}
+      REGISTRY_ANCHOR_SHA256: ${{ vars.REGISTRY_ANCHOR_SHA256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: registry
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Preserve published metadata and targets under the same anchor
+        if: github.event_name == 'pull_request'
+        working-directory: registry
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          bootstrap=site/metadata/1.root.json
+          previous=$(git rev-parse --verify "$BASE:$bootstrap")
+          current=$(git rev-parse --verify "HEAD:$bootstrap")
+          if [[ "$previous" == "$current" ]]; then
+            git diff --exit-code --no-renames --diff-filter=MDT "$BASE" HEAD -- 'site/metadata/[0-9]*.*.json' site/targets/
+          fi
+      - run: '[[ "$NEXUS_REF" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ForgeMesh-io/nexus
+          ref: ${{ vars.NEXUS_REF }}
+          path: nexus
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install --require-hashes --no-deps -r nexus/docker/requirements.lock
+      - name: Check offline signatures and portal without online keys
+        working-directory: registry
+        run: |
+          export PYTHONPATH="$GITHUB_WORKSPACE/nexus"
+          python -c 'import os, check_deployment; check_deployment.verify_offline(os.environ["REGISTRY_ANCHOR_SHA256"])'
+          python -m unittest -v
+          node --test test_portal.cjs
+
+  # A third-party outage must not prevent online metadata renewal.
+  alignment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 -m unittest -v
-      - run: node --test test_portal.cjs
+      - run: python3 check_callers.py
+        env:
+          NEXUS_REF: ${{ vars.NEXUS_REF }}
 
   build:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: test
+    outputs:
+      inventory: ${{ steps.inventory.outputs.files }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: online-keys
@@ -49,7 +98,7 @@ jobs:
         env:
           NEXUS_REF: ${{ vars.NEXUS_REF }}
         run: |
-          if [ -z "$NEXUS_REF" ]; then
+          if [[ ! "$NEXUS_REF" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Repository variable NEXUS_REF must be pinned to a reviewed commit SHA"
             exit 1
           fi
@@ -63,6 +112,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --require-hashes --no-deps -r nexus/docker/requirements.lock
+      - name: Require current main before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Re-sign online roles
         env:
           SNAPSHOT_KEY: ${{ secrets.SNAPSHOT_KEY }}
@@ -73,30 +126,21 @@ jobs:
             exit 1
           fi
           keys="$(mktemp -d)"
+          trap 'rm -rf "$keys"' EXIT
           umask 077
           printf '%s\n' "$SNAPSHOT_KEY" > "$keys/DEV-snapshot.pem"
           printf '%s\n' "$TIMESTAMP_KEY" > "$keys/DEV-timestamp.pem"
           FORGEMESH_KEYS="$keys" python registry/dev_registry.py refresh
-          rm -rf "$keys"
       - name: Build portal from public state
         working-directory: registry
+        env:
+          NEXUS_REF: ${{ vars.NEXUS_REF }}
         run: python build_site.py
-      - name: Self-check with the verifying client
+      - name: Verify the signed build and record the deployment inventory
+        id: inventory
         run: |
-          cd registry/site
-          python -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
-          srv=$!
-          trap 'kill "$srv" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8765/metadata/1.root.json >/dev/null 2>&1; then break; fi
-            sleep 0.2
-          done
-          anchor="$(sha256sum metadata/1.root.json | cut -d' ' -f1)"
-          swarms=$(python -c "import json; print(' '.join(s['swarm'] for s in json.load(open('../swarms.json'))['swarms']))")
-          for swarm in $swarms; do
-            PYTHONPATH="$GITHUB_WORKSPACE/nexus" python -m forgemesh verify --registry http://127.0.0.1:8765 \
-              --anchor "$anchor" --swarm "$swarm" --cache "$RUNNER_TEMP/tuf" > /dev/null
-          done
+          files=$(PYTHONPATH="$GITHUB_WORKSPACE/nexus" python registry/check_deployment.py)
+          echo "files=$files" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: registry/site
@@ -105,11 +149,30 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      - name: Require current main before deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  verify-deployment:
+    needs: [build, deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 check_deployment.py
+        env:
+          PAGES_INVENTORY: ${{ needs.build.outputs.inventory }}

@@ -1,0 +1,22 @@
+{
+ "signatures": [
+  {
+   "keyid": "909971482e0d872507139be87e0f078b2fa3749558a96179128207cfc83b6dd7",
+   "sig": "226f0775e4ecf636676bbfbbdc8472068b0b66c3212dc24c095912bb1e4e7cc51273ac5e7775dafab8dc750bfe54f1dceabf97120b7c442eef002af863ba490f"
+  }
+ ],
+ "signed": {
+  "_type": "targets",
+  "expires": "2027-03-12T04:20:17Z",
+  "spec_version": "1.0.31",
+  "targets": {
+   "swarms/orbis/manifest.json": {
+    "hashes": {
+     "sha256": "1b191d5a63dc15c6caa04877a92814933b0a73909fbae0f2901ca07f7e147f80"
+    },
+    "length": 619
+   }
+  },
+  "version": 4
+ }
+}

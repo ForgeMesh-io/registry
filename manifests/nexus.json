@@ -1,7 +1,7 @@
 {
   "protocol": 1,
   "instructions": "AGENTS.md",
-  "nexus_ref": "97fbb27bb683ee41f851390aa6bdfc1e4d6fa424",
+  "nexus_ref": "60bf0dc11e14dcc445a6b14346aeb592b127a6ef",
   "images": {},
   "image_signer_workflow": "ForgeMesh-io/nexus/.github/workflows/images.yml",
   "swarm": "nexus",

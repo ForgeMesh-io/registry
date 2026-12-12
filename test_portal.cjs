@@ -5,6 +5,8 @@ const { runInNewContext } = require("node:vm");
 
 const app = readFileSync(`${__dirname}/site/app.js`, "utf8");
 const data = { registry_url: "https://example.test", protocol: 1, anchor: { sha256: "a".repeat(64) } };
+const fresh = { as_of: new Date().toISOString() };
+const verified = { caller_verified: true, metadata_expires: new Date(Date.now() + 86400000).toISOString() };
 
 function evaluate(expression, fixtures) {
   return runInNewContext(`${app}\n${expression};`, {
@@ -16,12 +18,12 @@ function evaluate(expression, fixtures) {
 }
 
 function prompt(data, swarm) {
-  return evaluate("promptFor(data, swarm)", { data, swarm });
+  return evaluate("promptFor(data, swarm)", { data, swarm: { ...verified, ...swarm } });
 }
 
 test("public prompts require verification, setup once, one task, and current eligibility", () => {
   for (const [slug, codename] of [["nexus", "NEXUS"], ["orbis", "ORBIS"], ["vie", "VIE"]]) {
-    const swarm = { swarm: slug, codename, repository: "https://github.com/unverified/project" };
+    const swarm = { swarm: slug, codename, stats: fresh, repository: "https://github.com/unverified/project" };
     const text = prompt(data, swarm);
     const lines = text.split("\n");
     assert.match(lines[0], new RegExp(`${codename} \\(${slug}\\)`));
@@ -34,8 +36,14 @@ test("public prompts require verification, setup once, one task, and current eli
     const autonomy = lines.findIndex((line) => /work on your own without asking me again/i.test(line));
     const manifest = lines.findIndex((line) => /verify the swarm manifest with a verifier/i.test(line));
     assert.ok(root >= 0 && root < consent && consent < autonomy && autonomy < manifest);
-    assert.equal(lines.filter((line) => /\bask me\b/i.test(line)).length, 2);
+    assert.equal(lines.filter((line) => /\bask me\b/i.test(line)).length, 1);
+    assert.match(lines[consent], /fork.*pull request/i);
+    assert.doesNotMatch(text, /ask again|ask me about optional resources/i);
+    assert.match(text, /unconfirmed resources as unavailable/i);
+    assert.match(text, /never start a second mission/i);
     assert.match(text, /one eligible task/i);
+    assert.match(text, /Rust.*no Python required/i);
+    assert.match(text, /wait.*journal.*without.*reminder/i);
     assert.match(text, /stop after the coordinator accepts the submission/i);
     assert.match(text, /suggest a task only if[^\n]+verified the swarm manifest[^\n]+protected default branch[^\n]+live public journal/i);
     assert.match(text, /do not use examples in JOIN\.md or the portal as a substitute/i);
@@ -45,7 +53,7 @@ test("public prompts require verification, setup once, one task, and current eli
 });
 
 test("a swarm hash resolves to exactly that invitation", () => {
-  const swarms = [{ swarm: "nexus", codename: "NEXUS" }, { swarm: "vie", codename: "VIE" }];
+  const swarms = [{ swarm: "nexus", codename: "NEXUS", stats: fresh, ...verified }, { swarm: "vie", codename: "VIE", stats: fresh, ...verified }];
   const portal = { ...data, swarms };
   const invitation = (id) => evaluate("invitationFor(data, id)", { data: portal, id });
   assert.equal(invitation("vie").link, "https://example.test/#swarm=vie");
@@ -59,11 +67,27 @@ test("a swarm hash resolves to exactly that invitation", () => {
     /No trust anchor/);
 });
 
-test("a paused or revoked project has no actionable invitation", () => {
-  const project = { swarm: "vie", codename: "VIE", status: "alpha" };
-  for (const change of [{ status: "paused" }, { status: "revoked" }, { stats: { paused: true } }]) {
+test("a paused, revoked or unverified project has no actionable invitation", () => {
+  const project = { swarm: "vie", codename: "VIE", status: "alpha", stats: fresh };
+  for (const change of [{ status: "paused" }, { status: "revoked" }, { stats: { paused: true } },
+                        { caller_verified: false }, { caller_verified: undefined }]) {
     assert.equal(prompt(data, { ...project, ...change }), "Participation is closed for this project.");
   }
+});
+
+test("fresh state cannot extend expired or missing signed metadata", () => {
+  for (const metadata_expires of [undefined, null, "invalid", new Date().toISOString()]) {
+    assert.doesNotMatch(prompt(data, { swarm: "vie", stats: fresh, metadata_expires }), /Help me join/);
+  }
+});
+
+test("missing, invalid, future or expired coordinator clocks cannot invite a participant", () => {
+  const day = 86400000;
+  const at = (days) => ({ as_of: new Date(Date.now() + days * day).toISOString() });
+  for (const stats of [null, {}, { as_of: "invalid" }, at(1), at(-2), at(-7)]) {
+    assert.doesNotMatch(prompt(data, { swarm: "orbis", stats }), /Help me join/);
+  }
+  assert.match(prompt(data, { swarm: "vie", stats: at(-1.5) }), /Help me join/);
 });
 
 test("the static README badge and its snippet are accessible and point to NEXUS", () => {

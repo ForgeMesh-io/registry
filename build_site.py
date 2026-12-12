@@ -10,11 +10,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
-import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
+
+import check_callers
 
 HERE = Path(__file__).resolve().parent
 SITE = HERE / "site"
@@ -27,20 +30,50 @@ def _fetch_state_json(repo_url: str, filename: str) -> dict | None:
     url = f"https://raw.githubusercontent.com/{owner_repo}/forgemesh-state/{filename}"
     try:
         with urllib.request.urlopen(url, timeout=30) as r:
-            data = json.loads(r.read())
+            raw = r.read(8 * 1024 * 1024 + 1)
+            if len(raw) > 8 * 1024 * 1024:
+                return None
+            data = json.loads(raw)
             return data if isinstance(data, dict) else None
-    except (urllib.error.URLError, ValueError):
+    except (OSError, HTTPException, ValueError, RecursionError):
         return None
+
+
+def valid_projection(data: dict | None) -> bool:
+    if not data or type(data.get("version")) is not int or data["version"] != 1 or type(data.get("paused")) is not bool:
+        return False
+    try:
+        datetime.strptime(data.get("clock"), "%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def fetch_state(repo_url: str) -> dict | None:
     state = _fetch_state_json(repo_url, "state.json")
-    return state if state and isinstance(state.get("tasks"), dict) else None
+    if not valid_projection(state) or not isinstance(state.get("tasks"), dict):
+        return None
+    for task in state["tasks"].values():
+        if not isinstance(task, dict) or not all(isinstance(task.get(k), str) for k in ("status", "display_status")):
+            return None
+        if task.get("claimant") is not None and not isinstance(task["claimant"], str):
+            return None
+        sub = task.get("submission")
+        if sub is not None and (not isinstance(sub, dict) or not isinstance(sub.get("at", ""), str)):
+            return None
+        votes = task.get("votes", {})
+        if not isinstance(votes, dict) or not all(isinstance(v, dict) for v in votes.values()):
+            return None
+    return state
 
 
 def fetch_dashboard(repo_url: str) -> dict | None:
     dash = _fetch_state_json(repo_url, "dashboard.json")
-    return dash if dash and dash.get("version") == 1 and isinstance(dash.get("counts"), dict) else None
+    if not valid_projection(dash) or not isinstance(dash.get("counts"), dict):
+        return None
+    if not all(type(n) is int and n >= 0 for n in [*dash["counts"].values(), dash.get("active_participants", 0)]):
+        return None
+    return dash
 
 
 def summarise(state: dict | None, dashboard: dict | None = None) -> dict | None:
@@ -48,7 +81,7 @@ def summarise(state: dict | None, dashboard: dict | None = None) -> dict | None:
         return None
     if not state and dashboard:
         return {
-            "as_of": dashboard.get("clock"),
+            "as_of": None,  # Counts alone cannot confirm the current project policy.
             "paused": dashboard.get("paused", False),
             "counts": dashboard["counts"],
             "active_participants": dashboard.get("active_participants", 0),
@@ -67,17 +100,16 @@ def summarise(state: dict | None, dashboard: dict | None = None) -> dict | None:
             if at:
                 oldest = min(oldest or at, at)
     claimants = {t["claimant"].lower() for t in state["tasks"].values() if t["status"] in LEASED_OR_REVIEW and t.get("claimant")}
-    if dashboard:
-        return {
-            "as_of": dashboard.get("clock") or state.get("clock"),
-            "paused": bool(dashboard.get("paused", state.get("paused", False))),
-            "counts": dashboard["counts"],
-            "active_participants": dashboard.get("active_participants", len(claimants)),
-            "oldest_in_validation": dashboard.get("oldest_submission", oldest),
-            "tasks": tasks,
-        }
-    return {"as_of": state.get("clock"), "paused": state.get("paused", False), "counts": counts,
-            "active_participants": len(claimants), "oldest_in_validation": oldest, "tasks": tasks}
+    # Raw GitHub may cache the two projections for different lengths of time.
+    paused = state.get("paused", False) or (dashboard or {}).get("paused", False)
+    if dashboard and dashboard.get("clock") == state.get("clock"):
+        counts = dashboard["counts"]
+        oldest = dashboard.get("oldest_submission", oldest)
+        active = dashboard.get("active_participants", len(claimants))
+    else:
+        active = len(claimants)
+    return {"as_of": state.get("clock"), "paused": bool(paused), "counts": counts,
+            "active_participants": active, "oldest_in_validation": oldest, "tasks": tasks}
 
 
 def leaderboard(swarms):
@@ -112,13 +144,80 @@ def leaderboard(swarms):
     return sorted(people.values(), key=lambda row: (-row["merged"], -row["validations"], row["login"].lower()))
 
 
+def root_environment(signed: dict, targets=None, swarms=None) -> str:
+    env = signed.get('x-forgemesh', {}).get('environment', 'production')
+    if env not in ('development', 'production') or signed['consistent_snapshot'] is not True:
+        raise ValueError('Unknown trust environment or inconsistent snapshot policy')
+    public = set()
+
+    def check_keys(role, spec, keys):
+        for keyid in spec['keyids']:
+            key = keys[keyid]['keyval']['public'].strip()
+            if re.fullmatch('[a-fA-F0-9]+', key):
+                key = key.lower()
+            if not key or key in public:
+                raise ValueError(f'{role}: missing or reused public key')
+            public.add(key)
+
+    for role, count, threshold in [('root', 3, 2), ('targets', 1, 1), ('snapshot', 1, 1), ('timestamp', 1, 1)]:
+        spec = signed['roles'][role]
+        if len(spec['keyids']) != count or spec['threshold'] != threshold:
+            raise ValueError(f'{role}: expected {threshold}-of-{count} signing policy')
+        check_keys(role, spec, signed['keys'])
+    if targets is not None:
+        delegated = targets['delegations']
+        roles = delegated['roles']
+        if (targets['targets'] or not swarms or len(roles) != len(swarms)
+                or {r['name'] for r in roles} != swarms or 'succinct_roles' in delegated):
+            raise ValueError('Expected exactly one delegation per listed swarm and no direct targets')
+        for spec in roles:
+            name = spec['name']
+            if (spec.get('paths') != [f'swarms/{name}/*'] or spec['terminating'] is not True
+                    or not 1 <= spec['threshold'] <= len(spec['keyids'])):
+                raise ValueError(f'{name}: invalid swarm delegation')
+            check_keys(name, spec, delegated['keys'])
+    return env
+
+
 def anchor() -> dict | None:
     root = SITE / "metadata" / "1.root.json"
     if not root.exists():
         return None
-    data = json.loads(root.read_bytes())
-    env = data["signed"].get("x-forgemesh", {}).get("environment", "production")
-    return {"sha256": hashlib.sha256(root.read_bytes()).hexdigest(), "environment": env}
+    data = root.read_bytes()
+    env = root_environment(json.loads(data)['signed'])
+    return {"sha256": hashlib.sha256(data).hexdigest(), "environment": env}
+
+
+def metadata_expiry(swarm: str, meta: Path | None = None) -> str:
+    if meta is None:
+        meta = SITE / 'metadata'
+    roles = ('root', 'timestamp', 'snapshot', 'targets', swarm)
+    dates = [json.loads((meta / f'{role}.json').read_bytes())['signed']['expires'] for role in roles]
+    return min(dates, key=lambda date: datetime.strptime(date, '%Y-%m-%dT%H:%M:%SZ'))
+
+
+def check_manifest(card: dict, protocol: int) -> dict:
+    """Check build inputs for drift. The TUF client still verifies signatures and expiry."""
+    swarm = card["swarm"]
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,31}", swarm):
+        raise ValueError("invalid swarm ID")
+    role = json.loads((SITE / "metadata" / f"{swarm}.json").read_bytes())["signed"]
+    target = role["targets"][f"swarms/{swarm}/manifest.json"]
+    digest = target["hashes"]["sha256"]
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError(f"{swarm}: invalid manifest digest")
+    raw = (SITE / "targets" / "swarms" / swarm / f"{digest}.manifest.json").read_bytes()
+    if len(raw) != target["length"] or hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError(f"{swarm}: delegated target does not match metadata")
+    manifest = json.loads(raw)
+    if manifest != json.loads((HERE / "manifests" / f"{swarm}.json").read_bytes()):
+        raise ValueError(f"{swarm}: manifest edits have not been signed")
+    for field in ("swarm", "codename", "repository", "status", "upstream"):
+        if card.get(field) != manifest.get(field):
+            raise ValueError(f"{swarm}: portal and manifest disagree on {field}")
+    if protocol != manifest["protocol"]:
+        raise ValueError(f"{swarm}: protocol mismatch")
+    return manifest
 
 
 def main() -> None:
@@ -130,10 +229,19 @@ def main() -> None:
            "protocol": cfg["protocol"], "anchor": anchor(), "swarms": []}
     states = []
     for s in cfg["swarms"]:
+        manifest = check_manifest(s, cfg["protocol"])
         state = None if args.offline else fetch_state(s["repository"])
         dashboard = None if args.offline else fetch_dashboard(s["repository"])
+        verified = False
+        if state and manifest["status"] not in {"paused", "revoked"}:
+            try:
+                check_callers.check(manifest, os.getenv("NEXUS_REF"))
+                verified = True
+            except (OSError, HTTPException, ValueError) as error:
+                print(f"{s['swarm']}: invitation disabled: {error}")
         states.append((s["swarm"], state))
-        out["swarms"].append({**s, "stats": summarise(state, dashboard)})
+        out["swarms"].append({**s, "caller_verified": verified, "metadata_expires": metadata_expiry(s["swarm"]),
+                              "stats": summarise(state, dashboard)})
     out["leaderboard"] = leaderboard(states)
     (SITE / "data").mkdir(parents=True, exist_ok=True)
     (SITE / "data" / "portal.json").write_text(json.dumps(out, indent=2) + "\n")
