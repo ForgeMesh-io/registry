@@ -10,6 +10,55 @@ from build_site import check_manifest, fetch_dashboard, fetch_state, leaderboard
 
 
 class PortalTests(unittest.TestCase):
+    def test_offline_review_rejects_an_invalid_signature_or_versioned_copy(self):
+        import shutil
+        import check_deployment
+        from tuf.api.exceptions import UnsignedMetadataError
+
+        pin = build_site.anchor()['sha256']
+        with tempfile.TemporaryDirectory() as tmp:
+            site = shutil.copytree(build_site.SITE, Path(tmp) / 'site')
+            meta = site / 'metadata'
+            for name in ('snapshot', 'timestamp'):
+                (meta / f'{name}.json').unlink()
+            with patch.object(build_site, 'SITE', site), patch.object(check_deployment, 'SITE', site):
+                check_deployment.verify_offline(pin)
+                with self.assertRaisesRegex(ValueError, 'anchor'):
+                    check_deployment.verify_offline('0' * 64)
+                path = meta / 'nexus.json'
+                data = json.loads(path.read_bytes())
+                data['signatures'][0]['sig'] = '00' * 64
+                path.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, 'versioned'):
+                    check_deployment.verify_offline(pin)
+                (meta / f"{data['signed']['version']}.nexus.json").write_bytes(path.read_bytes())
+                with self.assertRaises(UnsignedMetadataError):
+                    check_deployment.verify_offline(pin)
+
+    def test_delegations_are_exclusive_to_their_own_swarm(self):
+        meta = build_site.SITE / 'metadata'
+        root = json.loads((meta / 'root.json').read_bytes())['signed']
+        targets = json.loads((meta / 'targets.json').read_bytes())['signed']
+        swarms = {'nexus', 'vie', 'orbis'}
+        for change in ('broad', 'shared', 'online', 'extra', 'shadow', 'missing'):
+            data = json.loads(json.dumps(targets))
+            delegations = data['delegations']
+            first, second, _ = delegations['roles']
+            if change == 'broad':
+                first['paths'] = ['swarms/*']
+            elif change == 'shared':
+                delegations['keys'][first['keyids'][0]] = delegations['keys'][second['keyids'][0]]
+            elif change == 'online':
+                delegations['keys'][first['keyids'][0]] = root['keys'][root['roles']['snapshot']['keyids'][0]]
+            elif change == 'extra':
+                delegations['roles'].append({**first, 'name': 'other'})
+            elif change == 'shadow':
+                data['targets']['swarms/nexus/manifest.json'] = {}
+            else:
+                delegations['roles'].pop()
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                build_site.root_environment(root, data, swarms)
+
     def test_root_policy_rejects_weakened_threshold_or_shared_key_material(self):
         signed = json.loads((build_site.SITE / 'metadata/1.root.json').read_bytes())['signed']
         with tempfile.TemporaryDirectory() as tmp, patch.object(build_site, 'SITE', Path(tmp)):

@@ -144,22 +144,38 @@ def leaderboard(swarms):
     return sorted(people.values(), key=lambda row: (-row["merged"], -row["validations"], row["login"].lower()))
 
 
-def root_environment(signed: dict) -> str:
+def root_environment(signed: dict, targets=None, swarms=None) -> str:
     env = signed.get('x-forgemesh', {}).get('environment', 'production')
     if env not in ('development', 'production') or signed['consistent_snapshot'] is not True:
         raise ValueError('Unknown trust environment or inconsistent snapshot policy')
     public = set()
-    for role, count, threshold in [('root', 3, 2), ('targets', 1, 1), ('snapshot', 1, 1), ('timestamp', 1, 1)]:
-        spec = signed['roles'][role]
-        if len(spec['keyids']) != count or spec['threshold'] != threshold:
-            raise ValueError(f'{role}: expected {threshold}-of-{count} signing policy')
+
+    def check_keys(role, spec, keys):
         for keyid in spec['keyids']:
-            key = signed['keys'][keyid]['keyval']['public'].strip()
+            key = keys[keyid]['keyval']['public'].strip()
             if re.fullmatch('[a-fA-F0-9]+', key):
                 key = key.lower()
             if not key or key in public:
                 raise ValueError(f'{role}: missing or reused public key')
             public.add(key)
+
+    for role, count, threshold in [('root', 3, 2), ('targets', 1, 1), ('snapshot', 1, 1), ('timestamp', 1, 1)]:
+        spec = signed['roles'][role]
+        if len(spec['keyids']) != count or spec['threshold'] != threshold:
+            raise ValueError(f'{role}: expected {threshold}-of-{count} signing policy')
+        check_keys(role, spec, signed['keys'])
+    if targets is not None:
+        delegated = targets['delegations']
+        roles = delegated['roles']
+        if (targets['targets'] or not swarms or len(roles) != len(swarms)
+                or {r['name'] for r in roles} != swarms or 'succinct_roles' in delegated):
+            raise ValueError('Expected exactly one delegation per listed swarm and no direct targets')
+        for spec in roles:
+            name = spec['name']
+            if (spec.get('paths') != [f'swarms/{name}/*'] or spec['terminating'] is not True
+                    or not 1 <= spec['threshold'] <= len(spec['keyids'])):
+                raise ValueError(f'{name}: invalid swarm delegation')
+            check_keys(name, spec, delegated['keys'])
     return env
 
 

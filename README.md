@@ -41,7 +41,14 @@ On the project's card, open **Get the README badge** and copy the Markdown into 
 The badge is a static SVG served by this site, and its accessible name is the image alt text. Use another project's `swarm` identifier only once the registry lists it.
 ## Preview the portal
 
-Run `python3 build_site.py`, then `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://localhost:8000/`. The generated snapshot stays out of Git. Activity totals cover public projects only. `--offline` builds a snapshot with unavailable statistics and closed invitations. Run `python3 -m unittest -v` and `node --test test_portal.cjs` for the local checks.
+Run `python3 build_site.py`, then `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://localhost:8000/`. The generated snapshot stays out of Git. Activity totals cover public projects only. `--offline` builds a snapshot with unavailable statistics and closed invitations.
+
+For all local checks, use a sibling `../nexus` checkout at the reviewed `NEXUS_REF` with the virtual environment described below:
+
+```sh
+PYTHONPATH=../nexus ../nexus/.venv/bin/python -m unittest -v
+node --test test_portal.cjs
+```
 
 ## Verify
 
@@ -63,7 +70,9 @@ python3 -m venv .venv && .venv/bin/pip install --require-hashes --no-deps -r doc
   --anchor 98b1c6e954a7ec0e061226e81f54d7bc63669d70bc03c1683fe025ee3b8498d9 --swarm vie
 ```
 
-The `pages` workflow re-signs `snapshot` and `timestamp` every day. Before deployment the Python TUF client checks every target against the announced root and the intended manifest. This includes signed revocations: they must be published even though a participant must refuse them. A read-only job then checks the public files against the build's SHA-256 inventory.
+The required `test` job checks the root chain, offline signatures, role expiry and exact versioned files without access to signing keys. Each listed swarm has an exclusive key set and a terminating delegation for its own directory. The public repository variable `REGISTRY_ANCHOR_SHA256` must match the independently announced hash and the bootstrap file. Change it only for a separately authorized new trust domain. A rotation keeps the existing anchor.
+
+The `pages` workflow re-signs `snapshot` and `timestamp` every day. Their committed copies may expire between changes, so only the deployment build checks the refreshed online roles. Before deployment the Python TUF client checks every target against the announced root and the intended manifest. This includes signed revocations: they must be published even though a participant must refuse them. A read-only job then checks the public files against the build's SHA-256 inventory.
 
 Each root in the verified chain must use consistent snapshots, two of three root keys and one separate key each for targets, snapshot and timestamp. The build compares public key material, the current root and the portal's trust announcement. These checks cannot establish offline custody. Switching from development to production requires an independently announced new anchor, never a rotation of the development root.
 

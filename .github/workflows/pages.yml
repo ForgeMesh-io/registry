@@ -16,7 +16,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: pages
+  group: pages-${{ github.event.pull_request.number || 'deployment' }}
   cancel-in-progress: false
 
 jobs:
@@ -25,12 +25,32 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    env:
+      NEXUS_REF: ${{ vars.NEXUS_REF }}
+      REGISTRY_ANCHOR_SHA256: ${{ vars.REGISTRY_ANCHOR_SHA256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: registry
           persist-credentials: false
-      - run: python3 -m unittest -v
-      - run: node --test test_portal.cjs
+      - run: '[[ "$NEXUS_REF" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ForgeMesh-io/nexus
+          ref: ${{ vars.NEXUS_REF }}
+          path: nexus
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install --require-hashes --no-deps -r nexus/docker/requirements.lock
+      - name: Check offline signatures and portal without online keys
+        working-directory: registry
+        run: |
+          export PYTHONPATH="$GITHUB_WORKSPACE/nexus"
+          python -c 'import os, check_deployment; check_deployment.verify_offline(os.environ["REGISTRY_ANCHOR_SHA256"])'
+          python -m unittest -v
+          node --test test_portal.cjs
 
   # A third-party outage must not prevent online metadata renewal.
   alignment:
