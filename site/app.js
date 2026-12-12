@@ -4,7 +4,7 @@ const STATUS_ORDER = ["AVAILABLE", "EXPIRED", "CLAIMED", "IN_PROGRESS", "SUBMITT
   "CHANGES_REQUESTED", "READY_TO_MERGE", "MERGED", "BLOCKED", "REJECTED", "CANCELLED"];
 const statusLabel = (status) => status.toLowerCase().replaceAll("_", " ");
 function participationClosed(s) {
-  if (s.status === "paused" || s.status === "revoked" || s.stats?.paused === true) return true;
+  if (s.caller_verified !== true || s.status === "paused" || s.status === "revoked" || s.stats?.paused === true) return true;
   // Allow one missed daily Pages refresh, never an unbounded stale invitation.
   const age = Date.now() - Date.parse(s.stats?.as_of);
   return !Number.isFinite(age) || age < -300000 || age >= 48 * 3600000;
@@ -233,8 +233,12 @@ async function main() {
     article.tabIndex = -1;
     card.querySelector(".codename").textContent = s.codename;
     const st = card.querySelector(".status");
-    st.textContent = participationClosed(s) && !["paused", "revoked"].includes(s.status)
-      ? (s.stats?.paused ? "paused" : "state unavailable or stale") : s.status;
+    st.textContent = s.status;
+    if (participationClosed(s) && !["paused", "revoked"].includes(s.status)) {
+      st.textContent = "state unavailable or stale";
+      if (s.stats?.as_of && s.caller_verified !== true) st.textContent = "workflow not verified";
+      if (s.stats?.paused) st.textContent = "paused";
+    }
     st.dataset.status = s.status;
     card.querySelector(".title").textContent = s.title;
     card.querySelector(".tagline").textContent = s.tagline;

@@ -6,8 +6,6 @@ import re
 from functools import cache
 from urllib.request import urlopen
 
-from build_site import HERE, check_manifest
-
 
 def matches(template: str, caller: str, pin: str) -> bool:
     def lines(text):
@@ -24,13 +22,13 @@ def matches(template: str, caller: str, pin: str) -> bool:
 @cache
 def read_public(path: str) -> str:
     with urlopen(f"https://raw.githubusercontent.com/{path}", timeout=20) as response:
-        return response.read().decode()
+        raw = response.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("Workflow exceeds 1 MiB")
+        return raw.decode()
 
 
-def check(card: dict, protocol: int, pages_ref: str | None) -> None:
-    manifest = check_manifest(card, protocol)
-    if manifest["status"] in {"paused", "revoked"}:
-        return
+def check(manifest: dict, pages_ref: str | None) -> None:
     pin = manifest["nexus_ref"]
     repo = manifest["repository"].removeprefix("https://github.com/")
     if not re.fullmatch(r"[0-9a-f]{40}", pin) or not re.fullmatch(r"[\w-]+/[\w.-]+", repo):
@@ -46,6 +44,10 @@ def check(card: dict, protocol: int, pages_ref: str | None) -> None:
 
 
 if __name__ == "__main__":
+    from build_site import HERE, check_manifest
+
     config = json.loads((HERE / "swarms.json").read_bytes())
     for card in config["swarms"]:
-        check(card, config["protocol"], os.getenv("NEXUS_REF"))
+        manifest = check_manifest(card, config["protocol"])
+        if manifest["status"] not in {"paused", "revoked"}:
+            check(manifest, os.getenv("NEXUS_REF"))

@@ -4,10 +4,33 @@ from pathlib import Path
 from unittest.mock import patch
 
 import check_callers
+import build_site
 from build_site import check_manifest, fetch_dashboard, fetch_state, leaderboard, summarise
 
 
 class PortalTests(unittest.TestCase):
+    def test_only_projects_with_confirmed_callers_offer_invitations(self):
+        state = {"clock": "2026-12-12T02:00:00Z", "paused": False, "tasks": {}}
+        template = "uses: workflow@__NEXUS_SHA__\nnexus-ref: __NEXUS_SHA__"
+        def public(path):
+            if "/templates/" in path:
+                return template
+            if "/anyps5/" in path:
+                raise TimeoutError()
+            if "/vie/" in path:
+                return "unrelated workflow"
+            pin = json.loads((build_site.HERE / 'manifests/nexus.json').read_bytes())["nexus_ref"]
+            return template.replace("__NEXUS_SHA__", pin)
+
+        with patch("check_callers.read_public", side_effect=public), patch("build_site.fetch_state", return_value=state), \
+                patch("build_site.fetch_dashboard", return_value=None), patch("sys.argv", ["build_site.py"]), \
+                patch.object(Path, "write_text") as write:
+            build_site.main()
+        cards = json.loads(write.call_args.args[0])["swarms"]
+        self.assertEqual({s["swarm"]: s.get("caller_verified") for s in cards},
+                         {"nexus": True, "orbis": False, "vie": False})
+        self.assertTrue(all(s["stats"]["as_of"] == state["clock"] for s in cards))
+
     def test_invalid_project_data_cannot_stop_renewal_or_open_an_invitation(self):
         state = {"version": 1, "clock": "2026-12-12T02:00:00Z", "paused": False, "tasks": {}}
         task = {"status": "AVAILABLE", "display_status": "AVAILABLE"}
@@ -25,7 +48,7 @@ class PortalTests(unittest.TestCase):
     def test_alignment_rejects_a_different_pages_toolchain(self):
         card = json.loads((Path(__file__).parent / 'swarms.json').read_text())["swarms"][0]
         with self.assertRaisesRegex(ValueError, "NEXUS_REF"):
-            check_callers.check(card, 1, "0" * 40)
+            check_callers.check(check_manifest(card, 1), "0" * 40)
 
     def test_caller_must_match_both_pins_and_the_runtime(self):
         template = "jobs:\n  coordinate:\n    uses: workflow@__NEXUS_SHA__\n    with:\n      nexus-ref: __NEXUS_SHA__\n      rust-coordinator: true\n"

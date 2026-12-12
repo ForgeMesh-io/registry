@@ -17,7 +17,7 @@ function evaluate(expression, fixtures) {
 }
 
 function prompt(data, swarm) {
-  return evaluate("promptFor(data, swarm)", { data, swarm });
+  return evaluate("promptFor(data, swarm)", { data, swarm: { caller_verified: true, ...swarm } });
 }
 
 test("public prompts require verification, setup once, one task, and current eligibility", () => {
@@ -52,7 +52,7 @@ test("public prompts require verification, setup once, one task, and current eli
 });
 
 test("a swarm hash resolves to exactly that invitation", () => {
-  const swarms = [{ swarm: "nexus", codename: "NEXUS", stats: fresh }, { swarm: "vie", codename: "VIE", stats: fresh }];
+  const swarms = [{ swarm: "nexus", codename: "NEXUS", stats: fresh, caller_verified: true }, { swarm: "vie", codename: "VIE", stats: fresh, caller_verified: true }];
   const portal = { ...data, swarms };
   const invitation = (id) => evaluate("invitationFor(data, id)", { data: portal, id });
   assert.equal(invitation("vie").link, "https://example.test/#swarm=vie");
@@ -66,9 +66,10 @@ test("a swarm hash resolves to exactly that invitation", () => {
     /No trust anchor/);
 });
 
-test("a paused or revoked project has no actionable invitation", () => {
+test("a paused, revoked or unverified project has no actionable invitation", () => {
   const project = { swarm: "vie", codename: "VIE", status: "alpha", stats: fresh };
-  for (const change of [{ status: "paused" }, { status: "revoked" }, { stats: { paused: true } }]) {
+  for (const change of [{ status: "paused" }, { status: "revoked" }, { stats: { paused: true } },
+                        { caller_verified: false }, { caller_verified: undefined }]) {
     assert.equal(prompt(data, { ...project, ...change }), "Participation is closed for this project.");
   }
 });

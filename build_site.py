@@ -10,11 +10,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import urllib.request
 from datetime import datetime, timezone
 from http.client import HTTPException
 from pathlib import Path
+
+import check_callers
 
 HERE = Path(__file__).resolve().parent
 SITE = HERE / "site"
@@ -183,11 +186,18 @@ def main() -> None:
            "protocol": cfg["protocol"], "anchor": anchor(), "swarms": []}
     states = []
     for s in cfg["swarms"]:
-        check_manifest(s, cfg["protocol"])
+        manifest = check_manifest(s, cfg["protocol"])
         state = None if args.offline else fetch_state(s["repository"])
         dashboard = None if args.offline else fetch_dashboard(s["repository"])
+        verified = False
+        if state and manifest["status"] not in {"paused", "revoked"}:
+            try:
+                check_callers.check(manifest, os.getenv("NEXUS_REF"))
+                verified = True
+            except (OSError, HTTPException, ValueError) as error:
+                print(f"{s['swarm']}: invitation disabled: {error}")
         states.append((s["swarm"], state))
-        out["swarms"].append({**s, "stats": summarise(state, dashboard)})
+        out["swarms"].append({**s, "caller_verified": verified, "stats": summarise(state, dashboard)})
     out["leaderboard"] = leaderboard(states)
     (SITE / "data").mkdir(parents=True, exist_ok=True)
     (SITE / "data" / "portal.json").write_text(json.dumps(out, indent=2) + "\n")

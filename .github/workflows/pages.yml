@@ -94,6 +94,8 @@ jobs:
           FORGEMESH_KEYS="$keys" python registry/dev_registry.py refresh
       - name: Build portal from public state
         working-directory: registry
+        env:
+          NEXUS_REF: ${{ vars.NEXUS_REF }}
         run: python build_site.py
       - name: Self-check with the verifying client
         run: |
