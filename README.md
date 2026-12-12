@@ -22,7 +22,8 @@ SHA-256 of [`site/metadata/1.root.json`](site/metadata/1.root.json). Agents comp
 | `site/targets/` | Signed swarm manifests |
 | `site/` | Portal (static, strict CSP, no third-party resources) |
 | `dev_registry.py` | `init`, `publish <swarm> <manifest>`, `refresh` |
-| `build_site.py` | Writes `site/data/portal.json` from `swarms.json` and the swarms' state branches |
+| `build_site.py` | Checks cards and manifest sources against the delegated targets, then builds `site/data/portal.json` from public state |
+| `check_callers.py` | Compares each active project's default-branch caller with the Rust template at its manifest's `nexus_ref` |
 
 ## Project invitation links and README badge
 
@@ -39,7 +40,7 @@ On the project's card, open **Get the README badge** and copy the Markdown into 
 The badge is a static SVG served by this site, and its accessible name is the image alt text. Use another project's `swarm` identifier only once the registry lists it.
 ## Preview the portal
 
-Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://localhost:8000/`. The portal shows the checked-in snapshot: project prompts, per-project task progress, aggregate activity and the contributor leaderboard. Activity totals cover only projects with published state; they exclude private pilot ledgers. `python3 build_site.py` refreshes the snapshot using public project state. `--offline` deliberately builds a snapshot with unavailable statistics, not zero activity. Run `python3 -m unittest -v` and `node --test test_portal.cjs` for the local checks.
+Run `python3 build_site.py`, then `python3 -m http.server 8000 --bind 127.0.0.1 --directory site` and open `http://localhost:8000/`. The generated snapshot stays out of Git. Activity totals cover public projects only. `--offline` builds a snapshot with unavailable statistics and closed invitations. Run `python3 -m unittest -v` and `node --test test_portal.cjs` for the local checks.
 
 ## Verify
 
@@ -61,6 +62,8 @@ python3 -m venv .venv && .venv/bin/pip install --require-hashes --no-deps -r doc
   --anchor 98b1c6e954a7ec0e061226e81f54d7bc63669d70bc03c1683fe025ee3b8498d9 --swarm vie
 ```
 
-The `pages` workflow re-signs `snapshot` and `timestamp` every day and checks the result with the same client before deploying.
+The `pages` workflow re-signs `snapshot` and `timestamp` every day and verifies the result with the Python client before deploying. Run `NEXUS_REF="$(gh variable get NEXUS_REF -R ForgeMesh-io/registry)" python3 check_callers.py` to compare Pages, signed pins and caller templates. This read-only check runs separately so a GitHub API outage cannot block metadata renewal. It checks template alignment, not signatures or workflow health.
+
+The portal disables invitations when state is missing, invalid, over five minutes ahead of the browser clock or at least 48 hours old. A pause in either projection closes participation. Check the project's latest coordinator run and `forgemesh-state` branch before restoring service. A fresh projection is still not an accepted claim.
 
 Licence: Apache-2.0.

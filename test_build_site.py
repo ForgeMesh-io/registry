@@ -1,9 +1,48 @@
+import json
 import unittest
+from pathlib import Path
 
-from build_site import leaderboard, summarise
+import check_callers
+from build_site import check_manifest, leaderboard, summarise
 
 
 class PortalTests(unittest.TestCase):
+    def test_alignment_rejects_a_different_pages_toolchain(self):
+        card = json.loads((Path(__file__).parent / 'swarms.json').read_text())["swarms"][0]
+        with self.assertRaisesRegex(ValueError, "NEXUS_REF"):
+            check_callers.check(card, 1, "0" * 40)
+
+    def test_caller_must_match_both_pins_and_the_runtime(self):
+        template = "jobs:\n  coordinate:\n    uses: workflow@__NEXUS_SHA__\n    with:\n      nexus-ref: __NEXUS_SHA__\n      rust-coordinator: true\n"
+        pin = "b" * 40
+        caller = template.replace("__NEXUS_SHA__", pin)
+        self.assertTrue(check_callers.matches(template, "# caller\n" + caller, pin))
+        for changed in [caller.replace("@" + pin, "@main"), caller.replace(": " + pin, ": main"),
+                        caller.replace("true", "false"), caller + "    secrets: inherit\n"]:
+            self.assertFalse(check_callers.matches(template, changed, pin))
+
+    def test_portal_cards_match_the_current_delegated_targets(self):
+        config = json.loads((Path(__file__).parent / "swarms.json").read_text())
+        for card in config["swarms"]:
+            with self.subTest(swarm=card["swarm"]):
+                manifest = check_manifest(card, config["protocol"])
+                for field, value in [("repository", "https://github.com/wrong/repo"), ("status", "revoked")]:
+                    with self.assertRaises(ValueError):
+                        check_manifest({**card, field: value}, config["protocol"])
+                with self.assertRaises(ValueError):
+                    check_manifest(card, config["protocol"] + 1)
+                self.assertEqual(manifest["swarm"], card["swarm"])
+
+    def test_dashboard_cannot_reopen_a_paused_project_or_mix_revisions(self):
+        state = {"clock": "2026-12-12T02:00:00Z", "paused": True, "tasks": {}}
+        dash = {"clock": "2026-12-12T01:00:00Z", "paused": False, "counts": {"AVAILABLE": 5}}
+        stats = summarise(state, dash)
+        self.assertTrue(stats["paused"])
+        self.assertEqual(stats["counts"], {})
+        self.assertEqual(stats["as_of"], state["clock"])
+        state["paused"], dash["paused"] = False, True
+        self.assertTrue(summarise(state, dash)["paused"])
+
     def test_counts_and_credit_use_published_state_not_claim_volume(self):
         state = {"clock": "2026-01-01T00:00:00Z", "tasks": {
             "NX-0001": {"status": "MERGED", "display_status": "MERGED", "claimant": "AlIce",
@@ -42,6 +81,7 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(res["counts"], {"AVAILABLE": 4, "MERGED": 1})
         self.assertTrue(res["paused"])
         self.assertEqual(res["active_participants"], 2)
+        self.assertIsNone(summarise(None, {**dash, "paused": False})["as_of"])
 
 if __name__ == "__main__":
     unittest.main()

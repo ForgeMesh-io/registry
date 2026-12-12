@@ -48,7 +48,7 @@ def summarise(state: dict | None, dashboard: dict | None = None) -> dict | None:
         return None
     if not state and dashboard:
         return {
-            "as_of": dashboard.get("clock"),
+            "as_of": None,  # Counts alone cannot confirm the current project policy.
             "paused": dashboard.get("paused", False),
             "counts": dashboard["counts"],
             "active_participants": dashboard.get("active_participants", 0),
@@ -67,17 +67,16 @@ def summarise(state: dict | None, dashboard: dict | None = None) -> dict | None:
             if at:
                 oldest = min(oldest or at, at)
     claimants = {t["claimant"].lower() for t in state["tasks"].values() if t["status"] in LEASED_OR_REVIEW and t.get("claimant")}
-    if dashboard:
-        return {
-            "as_of": dashboard.get("clock") or state.get("clock"),
-            "paused": bool(dashboard.get("paused", state.get("paused", False))),
-            "counts": dashboard["counts"],
-            "active_participants": dashboard.get("active_participants", len(claimants)),
-            "oldest_in_validation": dashboard.get("oldest_submission", oldest),
-            "tasks": tasks,
-        }
-    return {"as_of": state.get("clock"), "paused": state.get("paused", False), "counts": counts,
-            "active_participants": len(claimants), "oldest_in_validation": oldest, "tasks": tasks}
+    # Raw GitHub may cache the two projections for different lengths of time.
+    paused = state.get("paused", False) or (dashboard or {}).get("paused", False)
+    if dashboard and dashboard.get("clock") == state.get("clock"):
+        counts = dashboard["counts"]
+        oldest = dashboard.get("oldest_submission", oldest)
+        active = dashboard.get("active_participants", len(claimants))
+    else:
+        active = len(claimants)
+    return {"as_of": state.get("clock"), "paused": bool(paused), "counts": counts,
+            "active_participants": active, "oldest_in_validation": oldest, "tasks": tasks}
 
 
 def leaderboard(swarms):
@@ -121,6 +120,30 @@ def anchor() -> dict | None:
     return {"sha256": hashlib.sha256(root.read_bytes()).hexdigest(), "environment": env}
 
 
+def check_manifest(card: dict, protocol: int) -> dict:
+    """Check build inputs for drift. The TUF client still verifies signatures and expiry."""
+    swarm = card["swarm"]
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,31}", swarm):
+        raise ValueError("invalid swarm ID")
+    role = json.loads((SITE / "metadata" / f"{swarm}.json").read_bytes())["signed"]
+    target = role["targets"][f"swarms/{swarm}/manifest.json"]
+    digest = target["hashes"]["sha256"]
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError(f"{swarm}: invalid manifest digest")
+    raw = (SITE / "targets" / "swarms" / swarm / f"{digest}.manifest.json").read_bytes()
+    if len(raw) != target["length"] or hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError(f"{swarm}: delegated target does not match metadata")
+    manifest = json.loads(raw)
+    if manifest != json.loads((HERE / "manifests" / f"{swarm}.json").read_bytes()):
+        raise ValueError(f"{swarm}: manifest edits have not been signed")
+    for field in ("swarm", "codename", "repository", "status", "upstream"):
+        if card.get(field) != manifest.get(field):
+            raise ValueError(f"{swarm}: portal and manifest disagree on {field}")
+    if protocol != manifest["protocol"]:
+        raise ValueError(f"{swarm}: protocol mismatch")
+    return manifest
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--offline", action="store_true", help="do not fetch state branches")
@@ -130,6 +153,7 @@ def main() -> None:
            "protocol": cfg["protocol"], "anchor": anchor(), "swarms": []}
     states = []
     for s in cfg["swarms"]:
+        check_manifest(s, cfg["protocol"])
         state = None if args.offline else fetch_state(s["repository"])
         dashboard = None if args.offline else fetch_dashboard(s["repository"])
         states.append((s["swarm"], state))

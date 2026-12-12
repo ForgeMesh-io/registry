@@ -1,0 +1,22 @@
+{
+ "signatures": [
+  {
+   "keyid": "4e7181581938c521e0bd036f7ebe04960cdd24f07253eb7a113b60e51c0a6b47",
+   "sig": "781315a5cb03c4afa43f1f178acb79cd1c0fec747e3309d7dc40b4b80f1c2c5902806ceae4d0b8024b64ad4011fc7d7f1ad49c1e33503480bee74a5722f70d0b"
+  }
+ ],
+ "signed": {
+  "_type": "targets",
+  "expires": "2027-03-12T04:20:17Z",
+  "spec_version": "1.0.31",
+  "targets": {
+   "swarms/vie/manifest.json": {
+    "hashes": {
+     "sha256": "e39ce10d18972d9c7bfcedc6d401d743220b2939d4f697c04c6d7cabc27e4692"
+    },
+    "length": 630
+   }
+  },
+  "version": 5
+ }
+}

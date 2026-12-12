@@ -32,6 +32,20 @@ jobs:
       - run: python3 -m unittest -v
       - run: node --test test_portal.cjs
 
+  # A third-party outage must not prevent online metadata renewal.
+  alignment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 check_callers.py
+        env:
+          NEXUS_REF: ${{ vars.NEXUS_REF }}
+
   build:
     if: github.event_name != 'pull_request'
     needs: test
@@ -49,7 +63,7 @@ jobs:
         env:
           NEXUS_REF: ${{ vars.NEXUS_REF }}
         run: |
-          if [ -z "$NEXUS_REF" ]; then
+          if [[ ! "$NEXUS_REF" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Repository variable NEXUS_REF must be pinned to a reviewed commit SHA"
             exit 1
           fi
@@ -73,11 +87,11 @@ jobs:
             exit 1
           fi
           keys="$(mktemp -d)"
+          trap 'rm -rf "$keys"' EXIT
           umask 077
           printf '%s\n' "$SNAPSHOT_KEY" > "$keys/DEV-snapshot.pem"
           printf '%s\n' "$TIMESTAMP_KEY" > "$keys/DEV-timestamp.pem"
           FORGEMESH_KEYS="$keys" python registry/dev_registry.py refresh
-          rm -rf "$keys"
       - name: Build portal from public state
         working-directory: registry
         run: python build_site.py
