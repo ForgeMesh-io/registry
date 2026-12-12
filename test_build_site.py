@@ -17,6 +17,9 @@ class PortalTests(unittest.TestCase):
         pin = "b" * 40
         caller = template.replace("__NEXUS_SHA__", pin)
         self.assertTrue(check_callers.matches(template, "# caller\n" + caller, pin))
+        legacy = "on:\n  pull_request_target:\n    types: [closed, synchronize]\n  schedule:\n" + template
+        self.assertTrue(check_callers.matches(legacy, "on:\n  schedule:\n" + caller, pin))
+        self.assertFalse(check_callers.matches(legacy, "on:\n  pull_request:\n  schedule:\n" + caller, pin))
         for changed in [caller.replace("@" + pin, "@main"), caller.replace(": " + pin, ": main"),
                         caller.replace("true", "false"), caller + "    secrets: inherit\n"]:
             self.assertFalse(check_callers.matches(template, changed, pin))

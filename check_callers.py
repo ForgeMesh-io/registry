@@ -12,7 +12,12 @@ def matches(template: str, caller: str, pin: str) -> bool:
     def lines(text):
         return [line for line in text.splitlines() if not line.lstrip().startswith("#")]
 
-    return template.count("__NEXUS_SHA__") == 2 and lines(caller) == lines(template.replace("__NEXUS_SHA__", pin))
+    if template.count("__NEXUS_SHA__") != 2:
+        return False
+    expected = template.replace("__NEXUS_SHA__", pin)
+    # Older pinned templates include a PR trigger now restricted on public repositories.
+    scheduled = re.sub(r"^  pull_request_target: *(?:#[^\n]*)?\n    types: \[closed, synchronize\]\n", "", expected, flags=re.M)
+    return lines(caller) in (lines(expected), lines(scheduled))
 
 
 def read_public(path: str) -> str:
