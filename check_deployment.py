@@ -12,7 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
-from build_site import HERE, SITE, check_manifest
+from build_site import HERE, SITE, check_manifest, metadata_expiry
 
 
 def compare_target(manifest, verified):
@@ -24,6 +24,8 @@ def verify_build():
     from forgemesh import config, registry
 
     cfg = json.loads((HERE / "swarms.json").read_bytes())
+    portal = json.loads((SITE / "data/portal.json").read_bytes())
+    deadlines = {s["swarm"]: s["metadata_expires"] for s in portal["swarms"]}
     anchor = registry.sha256_file(SITE / "metadata/1.root.json")
     if f"\n{anchor}\n" not in (HERE / "README.md").read_text():
         raise ValueError("Build root differs from the announced trust anchor")
@@ -39,6 +41,9 @@ def verify_build():
                 verified = registry.fetch_verified(f"{base}/metadata/", f"{base}/targets/", anchor,
                                                    card["swarm"], "manifest.json", Path(cache))
                 compare_target(manifest, verified)
+                swarm = card["swarm"]
+                if deadlines[swarm] != metadata_expiry(swarm, Path(cache) / "metadata"):
+                    raise ValueError(f"{swarm}: invitation expiry differs from verified metadata")
         finally:
             server.shutdown()
 

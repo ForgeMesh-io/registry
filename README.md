@@ -69,4 +69,6 @@ Run `NEXUS_REF="$(gh variable get NEXUS_REF -R ForgeMesh-io/registry)" python3 c
 
 The build checks each caller against the signed pin and template. An unavailable or mismatched caller closes that invitation without hiding statistics or blocking renewal. The portal also disables invitations when state is missing, invalid, over five minutes ahead of the browser clock or at least 48 hours old. A pause in either projection closes participation. Check the project's latest coordinator run and `forgemesh-state` branch before restoring service. A fresh projection is still not an accepted claim.
 
+Each invitation expires at the earliest deadline for the current root, timestamp, snapshot, targets or that project's delegation. Before deployment the build compares this deadline with the metadata the TUF client verified. Open tabs also check the deadline before copying. The participant still needs to verify the manifest independently.
+
 Licence: Apache-2.0.

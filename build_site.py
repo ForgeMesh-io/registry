@@ -153,6 +153,14 @@ def anchor() -> dict | None:
     return {"sha256": hashlib.sha256(root.read_bytes()).hexdigest(), "environment": env}
 
 
+def metadata_expiry(swarm: str, meta: Path | None = None) -> str:
+    if meta is None:
+        meta = SITE / 'metadata'
+    roles = ('root', 'timestamp', 'snapshot', 'targets', swarm)
+    dates = [json.loads((meta / f'{role}.json').read_bytes())['signed']['expires'] for role in roles]
+    return min(dates, key=lambda date: datetime.strptime(date, '%Y-%m-%dT%H:%M:%SZ'))
+
+
 def check_manifest(card: dict, protocol: int) -> dict:
     """Check build inputs for drift. The TUF client still verifies signatures and expiry."""
     swarm = card["swarm"]
@@ -197,7 +205,8 @@ def main() -> None:
             except (OSError, HTTPException, ValueError) as error:
                 print(f"{s['swarm']}: invitation disabled: {error}")
         states.append((s["swarm"], state))
-        out["swarms"].append({**s, "caller_verified": verified, "stats": summarise(state, dashboard)})
+        out["swarms"].append({**s, "caller_verified": verified, "metadata_expires": metadata_expiry(s["swarm"]),
+                              "stats": summarise(state, dashboard)})
     out["leaderboard"] = leaderboard(states)
     (SITE / "data").mkdir(parents=True, exist_ok=True)
     (SITE / "data" / "portal.json").write_text(json.dumps(out, indent=2) + "\n")

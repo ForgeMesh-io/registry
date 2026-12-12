@@ -10,6 +10,18 @@ from build_site import check_manifest, fetch_dashboard, fetch_state, leaderboard
 
 
 class PortalTests(unittest.TestCase):
+    def test_invitations_expire_with_the_first_required_role_per_swarm(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(build_site, 'SITE', Path(tmp)):
+            meta = Path(tmp) / 'metadata'
+            meta.mkdir()
+            roles = {'1.root': 1, 'root': 8, 'targets': 7, 'snapshot': 6, 'timestamp': 5, 'nexus': 3, 'vie': 9}
+            for role, day in roles.items():
+                (meta / f'{role}.json').write_text(json.dumps({'signed': {'expires': f'2030-01-0{day}T00:00:00Z'}}))
+            self.assertEqual(build_site.metadata_expiry('nexus'), '2030-01-03T00:00:00Z')
+            self.assertEqual(build_site.metadata_expiry('vie'), '2030-01-05T00:00:00Z')
+            (meta / 'root.json').write_text('{"signed":{"expires":"2030-01-02T00:00:00Z"}}')
+            self.assertEqual(build_site.metadata_expiry('vie'), '2030-01-02T00:00:00Z')
+
     def test_publication_requires_exact_signed_content_even_for_revocations(self):
         import check_deployment
 
@@ -57,6 +69,7 @@ class PortalTests(unittest.TestCase):
                 patch.object(Path, "write_text") as write:
             build_site.main()
         cards = json.loads(write.call_args.args[0])["swarms"]
+        self.assertTrue(all(s.get('metadata_expires') for s in cards))
         self.assertEqual({s["swarm"]: s.get("caller_verified") for s in cards},
                          {"nexus": True, "orbis": False, "vie": False})
         self.assertTrue(all(s["stats"]["as_of"] == state["clock"] for s in cards))

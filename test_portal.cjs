@@ -6,6 +6,7 @@ const { runInNewContext } = require("node:vm");
 const app = readFileSync(`${__dirname}/site/app.js`, "utf8");
 const data = { registry_url: "https://example.test", protocol: 1, anchor: { sha256: "a".repeat(64) } };
 const fresh = { as_of: new Date().toISOString() };
+const verified = { caller_verified: true, metadata_expires: new Date(Date.now() + 86400000).toISOString() };
 
 function evaluate(expression, fixtures) {
   return runInNewContext(`${app}\n${expression};`, {
@@ -17,7 +18,7 @@ function evaluate(expression, fixtures) {
 }
 
 function prompt(data, swarm) {
-  return evaluate("promptFor(data, swarm)", { data, swarm: { caller_verified: true, ...swarm } });
+  return evaluate("promptFor(data, swarm)", { data, swarm: { ...verified, ...swarm } });
 }
 
 test("public prompts require verification, setup once, one task, and current eligibility", () => {
@@ -52,7 +53,7 @@ test("public prompts require verification, setup once, one task, and current eli
 });
 
 test("a swarm hash resolves to exactly that invitation", () => {
-  const swarms = [{ swarm: "nexus", codename: "NEXUS", stats: fresh, caller_verified: true }, { swarm: "vie", codename: "VIE", stats: fresh, caller_verified: true }];
+  const swarms = [{ swarm: "nexus", codename: "NEXUS", stats: fresh, ...verified }, { swarm: "vie", codename: "VIE", stats: fresh, ...verified }];
   const portal = { ...data, swarms };
   const invitation = (id) => evaluate("invitationFor(data, id)", { data: portal, id });
   assert.equal(invitation("vie").link, "https://example.test/#swarm=vie");
@@ -71,6 +72,12 @@ test("a paused, revoked or unverified project has no actionable invitation", () 
   for (const change of [{ status: "paused" }, { status: "revoked" }, { stats: { paused: true } },
                         { caller_verified: false }, { caller_verified: undefined }]) {
     assert.equal(prompt(data, { ...project, ...change }), "Participation is closed for this project.");
+  }
+});
+
+test("fresh state cannot extend expired or missing signed metadata", () => {
+  for (const metadata_expires of [undefined, null, "invalid", new Date().toISOString()]) {
+    assert.doesNotMatch(prompt(data, { swarm: "vie", stats: fresh, metadata_expires }), /Help me join/);
   }
 });
 

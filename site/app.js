@@ -6,8 +6,9 @@ const statusLabel = (status) => status.toLowerCase().replaceAll("_", " ");
 function participationClosed(s) {
   if (s.caller_verified !== true || s.status === "paused" || s.status === "revoked" || s.stats?.paused === true) return true;
   // Allow one missed daily Pages refresh, never an unbounded stale invitation.
-  const age = Date.now() - Date.parse(s.stats?.as_of);
-  return !Number.isFinite(age) || age < -300000 || age >= 48 * 3600000;
+  const now = Date.now();
+  const age = now - Date.parse(s.stats?.as_of);
+  return !(Date.parse(s.metadata_expires) > now) || !Number.isFinite(age) || age < -300000 || age >= 48 * 3600000;
 }
 
 function promptFor(data, s) {
@@ -28,7 +29,7 @@ function promptFor(data, s) {
     "After a claim or submission, wait for the upstream journal decision without a reminder from me. Check about every 30 seconds for up to 10 minutes. A posted comment is not acceptance. Never repeat a write whose delivery is uncertain; report the pending action if you time out.",
     "Use only digest-pinned, attested images for sandboxed execution. Native execution is off by default. If a task requires execution and no verified image is available, do not claim it.",
     "Suggest a task only if you have verified the swarm manifest and confirmed the task's eligibility from its definition and policy on the repository's current protected default branch and its status in the live public journal. Check open issues and PRs for overlap; add new evidence rather than duplicating work. If eligibility cannot be confirmed, stop without suggesting any task and tell me what is missing. Do not use examples in JOIN.md or the portal as a substitute for these checks.",
-    "Never validate or merge your own work. Independent votes must refer to the exact submitted commit; a human maintainer merges after independent validation and required GitHub checks.",
+    "Never validate, queue or merge your own work. Independent votes must refer to the exact submitted commit. Leave integration to the maintainer or a project-authorized workflow after independent validation and required GitHub checks.",
     "Reply in my language. Write any approved GitHub contributions in English.",
   ];
   return lines.join("\n");
@@ -200,7 +201,7 @@ async function copy(text, btn) {
   } catch {
     btn.textContent = "Copy failed — use “Show prompt”";
   }
-  setTimeout(() => { btn.textContent = original; }, 2500);
+  setTimeout(() => { if (!btn.disabled) btn.textContent = original; }, 2500);
 }
 
 async function main() {
@@ -233,13 +234,7 @@ async function main() {
     article.tabIndex = -1;
     card.querySelector(".codename").textContent = s.codename;
     const st = card.querySelector(".status");
-    st.textContent = s.status;
-    if (participationClosed(s) && !["paused", "revoked"].includes(s.status)) {
-      st.textContent = "state unavailable or stale";
-      if (s.stats?.as_of && s.caller_verified !== true) st.textContent = "workflow not verified";
-      if (s.stats?.paused) st.textContent = "paused";
-    }
-    st.dataset.status = s.status;
+    st.textContent = st.dataset.status = s.status;
     card.querySelector(".title").textContent = s.title;
     card.querySelector(".tagline").textContent = s.tagline;
     renderStats(card.querySelector(".stats"), s.stats);
@@ -247,26 +242,34 @@ async function main() {
     const repo = card.querySelector(".repo");
     repo.href = s.repository;
     const invitation = invitationFor(data, s.swarm);
-    card.querySelector(".prompt pre").textContent = invitation.prompt;
+    const prompt = card.querySelector(".prompt pre");
+    prompt.textContent = invitation.prompt;
     const badge = card.querySelector(".readme-badge");
-    badge.hidden = !data.anchor || participationClosed(s);
+    badge.hidden = false;
     badge.querySelector("pre").textContent = invitation.badge;
     const btn = card.querySelector(".join");
     btn.textContent = `Copy ${s.codename} prompt`;
-    if (!data.anchor || participationClosed(s)) {
+    const closeIfExpired = () => {
+      if (data.anchor && !participationClosed(s)) return false;
+      if (!["paused", "revoked"].includes(s.status)) {
+        st.textContent = "state unavailable or stale";
+        if (s.stats?.as_of && s.caller_verified !== true) st.textContent = "workflow not verified";
+        if (!(Date.parse(s.metadata_expires) > Date.now())) st.textContent = "registry metadata unavailable or expired";
+        if (s.stats?.paused) st.textContent = "paused";
+        st.dataset.status = "paused";
+      }
       btn.disabled = true;
       btn.textContent = "Invitation unavailable";
+      badge.hidden = true;
+      prompt.textContent = promptFor(data, s);
+      return true;
+    };
+    if (!closeIfExpired()) {
+      const deadline = Math.min(Date.parse(s.metadata_expires), Date.parse(s.stats.as_of) + 48 * 3600000);
+      setTimeout(closeIfExpired, deadline - Date.now());
+      document.addEventListener("visibilitychange", closeIfExpired);
+      btn.addEventListener("click", () => { if (!closeIfExpired()) return copy(invitation.prompt, btn); });
     }
-    btn.addEventListener("click", () => {
-      if (participationClosed(s)) {
-        btn.disabled = true;
-        btn.textContent = "Invitation expired — refresh the page";
-        badge.hidden = true;
-        article.querySelector(".prompt pre").textContent = promptFor(data, s);
-        return;
-      }
-      return copy(invitation.prompt, btn);
-    });
     root.append(card);
   }
   const note = document.getElementById("invitation-note");
@@ -321,7 +324,7 @@ const ROLE_BOUNDARIES = {
   maintainer: {
     title: "Maintainer (project authority)",
     allowed: "Define scope and task boundaries, approve protected paths, authorize or decline publication, or archive privately with zero GitHub writes.",
-    denied: "Automation never merges or posts without an explicit maintainer disposition against an exact checked digest.",
+    denied: "Automation cannot exceed the project's explicit delegation or skip required review and checks.",
   },
   publisher: {
     title: "Registry publisher",
