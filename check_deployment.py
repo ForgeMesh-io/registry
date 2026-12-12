@@ -36,6 +36,8 @@ def verify_offline(expected_anchor):
         md = Metadata.from_bytes(raw)
         if raw != (meta / f'{md.signed.version}.{role}.json').read_bytes():
             raise ValueError(f'{role}: versioned metadata differs')
+        if any(int(path.name.split('.')[0]) > md.signed.version for path in meta.glob(f'*.{role}.json')):
+            raise ValueError(f'{role}: current metadata must be the latest version')
         if md.signed.is_expired() or md.signed.type != ('root' if role == 'root' else 'targets'):
             raise ValueError(f'{role}: expired or wrong metadata type')
         return md

@@ -10,6 +10,25 @@ from build_site import check_manifest, fetch_dashboard, fetch_state, leaderboard
 
 
 class PortalTests(unittest.TestCase):
+    def test_offline_review_requires_latest_numbered_role_even_with_valid_signatures(self):
+        import shutil
+        import check_deployment
+
+        pin = build_site.anchor()['sha256']
+        with tempfile.TemporaryDirectory() as tmp:
+            site = shutil.copytree(build_site.SITE, Path(tmp) / 'site')
+            meta = site / 'metadata'
+            with patch.object(build_site, 'SITE', site), patch.object(check_deployment, 'SITE', site):
+                for role in ('root', 'targets', 'nexus'):
+                    with self.subTest(role=role):
+                        newer = meta / f'1000.{role}.json'
+                        newer.write_bytes((meta / f'{role}.json').read_bytes())
+                        try:
+                            with self.assertRaisesRegex(ValueError, 'latest'):
+                                check_deployment.verify_offline(pin)
+                        finally:
+                            newer.unlink()
+
     def test_offline_review_rejects_an_invalid_signature_or_versioned_copy(self):
         import shutil
         import check_deployment
