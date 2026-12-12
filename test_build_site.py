@@ -10,6 +10,16 @@ from build_site import check_manifest, fetch_dashboard, fetch_state, leaderboard
 
 
 class PortalTests(unittest.TestCase):
+    def test_publication_requires_exact_signed_content_even_for_revocations(self):
+        import check_deployment
+
+        card = json.loads((build_site.HERE / "swarms.json").read_bytes())["swarms"][0]
+        revoked = {**check_manifest(card, 1), "status": "revoked"}
+        check_deployment.compare_target(revoked, json.dumps(revoked).encode())
+        for change in ({"status": "alpha"}, {"nexus_ref": "0" * 40}, {"swarm": "other"}):
+            with self.assertRaisesRegex(ValueError, "signed target"):
+                check_deployment.compare_target(revoked, json.dumps({**revoked, **change}).encode())
+
     def test_deployment_check_rejects_stale_pages_or_missing_delegated_target(self):
         import check_deployment
 

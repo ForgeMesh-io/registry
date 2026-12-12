@@ -99,25 +99,10 @@ jobs:
         env:
           NEXUS_REF: ${{ vars.NEXUS_REF }}
         run: python build_site.py
-      - name: Self-check with the verifying client
+      - name: Verify the signed build and record the deployment inventory
+        id: inventory
         run: |
-          cd registry/site
-          python -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
-          srv=$!
-          trap 'kill "$srv" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8765/metadata/1.root.json >/dev/null 2>&1; then break; fi
-            sleep 0.2
-          done
-          anchor="$(sha256sum metadata/1.root.json | cut -d' ' -f1)"
-          swarms=$(python -c "import json; print(' '.join(s['swarm'] for s in json.load(open('../swarms.json'))['swarms']))")
-          for swarm in $swarms; do
-            PYTHONPATH="$GITHUB_WORKSPACE/nexus" python -m forgemesh verify --registry http://127.0.0.1:8765 \
-              --anchor "$anchor" --swarm "$swarm" --cache "$RUNNER_TEMP/tuf" > /dev/null
-          done
-      - id: inventory
-        run: |
-          files=$(python3 registry/check_deployment.py)
+          files=$(PYTHONPATH="$GITHUB_WORKSPACE/nexus" python registry/check_deployment.py)
           echo "files=$files" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

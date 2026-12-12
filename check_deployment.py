@@ -3,11 +3,44 @@
 import hashlib
 import json
 import os
+import tempfile
+import threading
 import time
+from functools import partial
 from http.client import HTTPException
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.request import urlopen
 
-from build_site import HERE, SITE
+from build_site import HERE, SITE, check_manifest
+
+
+def compare_target(manifest, verified):
+    if json.loads(verified) != manifest:
+        raise ValueError(f"{manifest['swarm']}: signed target differs from the intended manifest")
+
+
+def verify_build():
+    from forgemesh import config, registry
+
+    cfg = json.loads((HERE / "swarms.json").read_bytes())
+    anchor = registry.sha256_file(SITE / "metadata/1.root.json")
+    if f"\n{anchor}\n" not in (HERE / "README.md").read_text():
+        raise ValueError("Build root differs from the announced trust anchor")
+    handler = partial(SimpleHTTPRequestHandler, directory=SITE)
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, tempfile.TemporaryDirectory() as cache:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            for card in cfg["swarms"]:
+                manifest = check_manifest(card, cfg["protocol"])
+                config.validate(manifest, "manifest")
+                # Publication must authenticate signed revocations that a join command correctly rejects.
+                verified = registry.fetch_verified(f"{base}/metadata/", f"{base}/targets/", anchor,
+                                                   card["swarm"], "manifest.json", Path(cache))
+                compare_target(manifest, verified)
+        finally:
+            server.shutdown()
 
 
 def inventory(site):
@@ -27,6 +60,7 @@ def verify(base, expected):
 
 if __name__ == "__main__":
     if "PAGES_INVENTORY" not in os.environ:
+        verify_build()
         print(json.dumps(inventory(SITE)))
     else:
         base = json.loads((HERE / "swarms.json").read_bytes())["registry_url"].rstrip("/")
